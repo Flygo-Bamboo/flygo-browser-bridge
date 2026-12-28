@@ -38,6 +38,13 @@ function render(s) {
   else if (d.state === 'connecting') { cls = 'warn'; $('stTitle').textContent = 'Đang nối…'; $('stSub').textContent = s.lastError || 'Đang bắt tay với daemon…'; }
   else if (d.state === 'error') { cls = 'bad'; $('stTitle').textContent = 'Lỗi kết nối'; $('stSub').textContent = d.error || s.lastError || 'Đang thử lại…'; }
   else { cls = 'bad'; $('stTitle').textContent = 'Chưa thấy daemon'; $('stSub').textContent = s.lastError || `Chưa thấy Flygo daemon ở 127.0.0.1:${d.port || 47809}. Mở Flygo trên máy này.`; }
+  // Đang chia sẻ cho nhiều người (ưu tiên thấp hơn "agent đang điều khiển").
+  const shareN = (s.orgs || []).reduce((n, o) => n + ((o.grants || []).filter((g) => !g.disconnected).length), 0);
+  if (!ctl.length && !s.disabled && s.connected && shareN > 0) {
+    cls = 'ai';
+    $('stTitle').textContent = 'Đang chia sẻ';
+    $('stSub').textContent = `${shareN} người được cấp quyền tạm thời`;
+  }
   $('status').className = 'card status ' + cls;
   $('resume').classList.toggle('hidden', !s.disabled);
   $('show').classList.toggle('hidden', !(ctl.length || s.agentTabs));
@@ -55,30 +62,8 @@ function render(s) {
   $('nameHint').classList.toggle('hidden', s.nameSource !== 'auto');
   void showUseEmail(s);
 
-  // Daemon (hàng chính) + các tổ chức agent dùng được qua daemon (thụt vào dưới).
-  const dLabel = { online: 'Trực tuyến', connecting: 'Đang nối', error: 'Lỗi', offline: 'Tạm ngắt', down: 'Không thấy' };
-  const dBadge = { online: 'online', connecting: 'connecting', error: 'error', offline: 'error', down: 'error' }[d.state] || 'error';
-  const when = d.lastAt ? ago(d.lastAt) : d.since ? ago(d.since) : '';
-  const whenTip = d.lastAt ? `Agent dùng lần cuối ${ago(d.lastAt)}` : d.since ? `Nối từ ${ago(d.since)}` : '';
-  const lat = d.state === 'online' && d.rtt ? `<span class="lat" title="WebSocket nội bộ (loopback)">WS ${d.rtt} ms</span>` : '';
-  const sub = d.daemonName || `127.0.0.1:${d.port || 47809}`;
-  const orgs = s.orgs || [];
-  const orgRows = orgs.map((o) => {
-    const b = o.current ? '<span class="badge online">Đang dùng</span>' : '<span class="badge ready">Sẵn sàng</span>';
-    const meta = [host(o.host || '') || o.id, o.owner].filter(Boolean).map(esc).join(' · ');
-    return `<div class="org"><div class="av">${esc(initial(o.name || o.id))}</div>`
-      + `<div class="meta"><div class="h">${esc(o.name || o.id)}</div><div class="u">${meta}</div></div>`
-      + `<div class="side">${b}</div></div>`;
-  }).join('');
-  $('daemon').innerHTML = `<div class="daemon" title="${esc(d.error || '')}">`
-    + `<div class="dIc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></div>`
-    + `<div class="meta"><div class="h">Daemon trên máy này</div><div class="u">${lat}${esc(sub)}</div></div>`
-    + `<div class="side"><span class="badge ${dBadge}">${dLabel[d.state] || d.state}</span>${when ? `<span class="t" title="${esc(whenTip)}">${esc(when)}</span>` : ''}</div></div>`
-    + (d.state === 'online'
-      ? (orgRows
-        ? `<div class="orgWrap"><div class="orgHint">Tổ chức agent dùng được qua daemon:</div>${orgRows}</div>`
-        : '<div class="orgEmpty">Chưa có tổ chức nào qua daemon này.</div>')
-      : '');
+  // Tổ chức + cấp quyền dùng trình duyệt cho nhiều người.
+  renderOrgs(s, d);
 
   const note = s.update ? `Có bản ${esc(s.update.latest_version || 'mới')}${s.update.required ? ' (bắt buộc)' : ''}${s.update.download_url ? ` · <a href="${esc(s.update.download_url)}" target="_blank">tải zip</a>` : ''}` : s.notice?.text ? esc(s.notice.text) : '';
   $('notice').innerHTML = note;
@@ -122,6 +107,114 @@ function render(s) {
   for (const b of $('vault').querySelectorAll('button')) b.onclick = async () => render(await ask({ type: 'vault_delete', origin: b.dataset.origin }));
 
   $('disable').textContent = s.disabled ? 'Nối lại agent' : 'Tạm ngắt agent';
+}
+
+// ---- Tổ chức + cấp quyền nhiều người ----
+const orgOpen = new Map();   // id tổ chức -> trạng thái gập/mở người dùng tự chọn (ghi đè mặc định)
+let dlg = null;              // hộp thoại thêm người: {orgId, sel:Set<sub>, hours}
+const chevSvg = '<svg class="chev sp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>';
+
+function timeLeft(untilSec) {
+  if (!untilSec) return '';
+  const s = Math.max(0, Math.round(untilSec - Date.now() / 1000));
+  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+  return h ? `còn ${h}g${m ? ' ' + m + 'p' : ''}` : `còn ${m}p`;
+}
+const activeGrants = (o) => (o.grants || []).filter((g) => !g.disconnected);
+const defaultOpen = (o) => activeGrants(o).length > 0 || !!o.ownerOff;
+const isOpen = (o) => (orgOpen.has(o.id) ? orgOpen.get(o.id) : defaultOpen(o));
+
+function personRow(g, orgId, owner = false) {
+  const right = g.disconnected
+    ? `<button class="pon" data-on="${esc(g.sub)}" data-org="${esc(orgId)}">Bật lại</button>`
+    : (g.until ? `<span class="pleft">${esc(timeLeft(g.until))}</span>` : '')
+      + (owner ? '' : `<button class="px" data-rm="${esc(g.sub)}" data-org="${esc(orgId)}" title="Thu quyền">✕</button>`);
+  const sub = g.disconnected ? 'Đã ngắt — cấp lại để dùng' : (g.email || g.sub || '');
+  return `<div class="person"><div class="pav">${esc(initial(g.name || g.sub))}</div>`
+    + `<div class="pmeta"><div class="pn">${esc(g.name || g.sub)}</div><div class="pt">${esc(sub)}</div></div>`
+    + right + '</div>';
+}
+
+function orgBody(o) {
+  if (o.available === false) {
+    return '<div class="gbody"><div class="inner"><div class="gempty">Máy này cần bản Flygo mới để chia sẻ cho nhiều người. Các phần khác vẫn chạy bình thường.</div></div></div>';
+  }
+  const rows = [];
+  if (o.ownerOff) rows.push(personRow({ sub: o.owner?.sub, name: (o.owner?.name || 'Bạn') + ' (chủ)', disconnected: true }, o.id, true));
+  for (const g of (o.grants || [])) rows.push(personRow(g, o.id));
+  const list = rows.length ? rows.join('') : '<div class="gempty">Chưa cấp cho ai. Mình bạn (chủ) đang dùng.</div>';
+  const add = o.ownerIsMe !== false
+    ? `<button class="add" data-add="${esc(o.id)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>Thêm người</button>`
+    : '';
+  const note = o.ownerIsMe !== false
+    ? '<div class="gnote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg><div>Chỉ bạn (chủ trình duyệt) mới cấp/thu quyền. Người được cấp dùng chung các tài khoản đang đăng nhập trên trình duyệt này.</div></div>'
+    : `<div class="gnote"><div>Chủ trình duyệt là ${esc(o.owner?.name || '—')}. Chỉ chủ mới cấp quyền.</div></div>`;
+  return `<div class="gbody"><div class="inner">${list}</div>${add}${note}</div>`;
+}
+
+function renderOrgs(s) {
+  const box = $('orgs'); const orgs = s.orgs || [];
+  $('orgCount').textContent = orgs.length || '';
+  $('orgCount').classList.toggle('hidden', !orgs.length);
+  if (!orgs.length) {
+    box.innerHTML = '<div class="gempty">Chưa thấy tổ chức nào trên máy này. Mở Flygo và đăng nhập để chia sẻ trình duyệt cho người khác.</div>';
+    return;
+  }
+  box.innerHTML = orgs.map((o) => {
+    const open = isOpen(o), n = activeGrants(o).length;
+    const who = o.ownerIsMe !== false ? 'Bạn' : esc(o.owner?.name || '—');
+    const summary = n ? `Chủ: ${who} · ${n} người được cấp` : `Chủ: ${who}`;
+    const head = `<div class="orgRow" data-org="${esc(o.id)}">`
+      + `<div class="gav">${esc(initial(o.name || o.id))}</div>`
+      + `<div class="gmeta"><div class="h">${esc(o.name || o.id)}</div><div class="u">${summary}</div></div>`
+      + (n ? `<span class="pillN">${n}</span>` : '') + chevSvg + '</div>';
+    return `<div class="orgG${open ? ' open' : ''}">${head}${open ? orgBody(o) : ''}</div>`;
+  }).join('');
+
+  for (const r of box.querySelectorAll('.orgRow')) r.onclick = () => {
+    const o = orgs.find((x) => x.id === r.dataset.org); if (!o) return;
+    orgOpen.set(o.id, !isOpen(o)); renderOrgs(last);
+  };
+  for (const b of box.querySelectorAll('[data-add]')) b.onclick = (e) => { e.stopPropagation(); openAdd(b.dataset.add); };
+  for (const b of box.querySelectorAll('[data-rm]')) b.onclick = async (e) => { e.stopPropagation(); render(await ask({ type: 'grant_remove', org: b.dataset.org, sub: b.dataset.rm })); };
+  for (const b of box.querySelectorAll('[data-on]')) b.onclick = async (e) => { e.stopPropagation(); render(await ask({ type: 'grant_reenable', org: b.dataset.org, sub: b.dataset.on })); };
+}
+
+function openAdd(orgId) { dlg = { orgId, sel: new Set(), hours: 4 }; renderDlg(); }
+function closeDlg() { dlg = null; $('dlg').innerHTML = ''; $('dlg').classList.add('hidden'); }
+function renderDlg() {
+  const wrap = $('dlg'); if (!dlg) return closeDlg();
+  const o = (last?.orgs || []).find((x) => x.id === dlg.orgId);
+  const members = o?.members || [];
+  const list = members.length ? members.map((m) => {
+    const on = dlg.sel.has(m.sub);
+    return `<div class="mrow${on ? ' sel' : ''}" data-sub="${esc(m.sub)}"><div class="chk">${on ? '✓' : ''}</div>`
+      + `<div class="mav">${esc(initial(m.name || m.sub))}</div>`
+      + `<div class="mmeta"><div class="mn">${esc(m.name || m.sub)}</div><div class="me">${esc(m.email || m.sub)}</div></div></div>`;
+  }).join('') : '<div class="dlgEmpty">Không còn thành viên nào để thêm.<br>Mọi người đang bật đều đã được cấp quyền.</div>';
+  const opts = [1, 4, 8, 24].map((h) => `<option value="${h}"${dlg.hours === h ? ' selected' : ''}>${h} giờ</option>`).join('');
+  wrap.innerHTML = '<div class="dlgScrim" data-close="1"></div><div class="dlg">'
+    + `<div class="dlgHead"><div class="ht"><b>Thêm người được cấp quyền</b><small>${esc(o?.name || '')}</small></div><button class="x" data-close="1">✕</button></div>`
+    + `<div class="dlgList">${list}</div>`
+    + (members.length
+      ? '<div class="dlgHr"></div>'
+        + `<div class="dur"><span>Thời hạn</span><select id="dlgHours">${opts}</select></div>`
+        + '<div class="dlgWarn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>'
+        + '<div>Người được cấp dùng chung mọi tài khoản đang đăng nhập trên trình duyệt này tới khi hết hạn hoặc bạn thu quyền.</div></div>'
+        + '<div class="dlgBtns"><button class="plain" data-close="1">Huỷ</button><button class="primary" id="dlgOk">Cấp quyền</button></div>'
+      : '<div class="dlgBtns"><button class="plain" data-close="1">Đóng</button></div>')
+    + '</div>';
+  wrap.classList.remove('hidden');
+  for (const el of wrap.querySelectorAll('[data-close]')) el.onclick = closeDlg;
+  for (const r of wrap.querySelectorAll('.mrow')) r.onclick = () => { const sub = r.dataset.sub; dlg.sel.has(sub) ? dlg.sel.delete(sub) : dlg.sel.add(sub); renderDlg(); };
+  const sel = $('dlgHours'); if (sel) sel.onchange = () => { dlg.hours = Number(sel.value) || 4; };
+  const ok = $('dlgOk');
+  if (ok) ok.onclick = async () => {
+    const subs = [...dlg.sel]; if (!subs.length) return;
+    const org = dlg.orgId, hours = dlg.hours;
+    closeDlg();
+    render(await ask({ type: 'grant_add', org, subs, hours }));
+  };
 }
 
 async function refresh() { render(await ask({ type: 'get' })); }

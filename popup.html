@@ -38,9 +38,9 @@
       <button id="useEmail" class="link hidden">Dùng email Chrome làm tên</button>
     </div>
 
-    <div class="card">
-      <div class="secHead"><span>Kết nối qua daemon</span></div>
-      <div id="daemon"></div>
+    <div class="card" id="orgsCard">
+      <div class="secHead"><span>Tổ chức</span><span class="count" id="orgCount"></span></div>
+      <div id="orgs"></div>
     </div>
 
     <div class="notice hidden" id="notice"></div>
@@ -56,5 +56,6 @@
       <button id="disable">Tạm ngắt agent</button>
     </div>
   </main>
+  <div id="dlg" class="hidden"></div>
   <script src="popup.js" type="module"></script>
 </body></html>

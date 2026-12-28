@@ -2,14 +2,14 @@
   --bg:#f5f6f8; --card:#ffffff; --line:#e6e8ec; --ink:#161b22; --mute:#6b7380; --soft:#eef0f3;
   --accent:#2f6bff; --accent-soft:#e8efff; --accent-ink:#ffffff;
   --ok:#16a34a; --ok-soft:#e7f6ec; --warn:#d97706; --warn-soft:#fdf3e2; --bad:#dc2626; --bad-soft:#fdecec;
-  --busy:#c026d3; --busy-soft:#fae8fd; --shadow:0 1px 2px rgba(16,24,40,.05);
+  --busy:#0e76d6; --busy-soft:#e4f0fe; --shadow:0 1px 2px rgba(16,24,40,.05);
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg:#111418; --card:#1a1e24; --line:#2a3039; --ink:#e8ebef; --mute:#8b94a3; --soft:#232831;
     --accent:#6f9bff; --accent-soft:#1d2a47; --accent-ink:#0b1020;
     --ok:#4ade80; --ok-soft:#163222; --warn:#fbbf24; --warn-soft:#3a2d10; --bad:#f87171; --bad-soft:#3b1a1c;
-    --busy:#e879f9; --busy-soft:#3a1840; --shadow:none;
+    --busy:#49a3ff; --busy-soft:#0f2c4e; --shadow:none;
   }
 }
 * { box-sizing:border-box; }
@@ -151,3 +151,66 @@ button.icon.ok { background:var(--ok-soft); color:var(--ok); border-color:var(--
   .alert .aBody { color: #d8c5ad; }
   .alert .aBody code { background: #3a2a16; }
 }
+
+/* ---- Cấp quyền nhiều người (gập/mở + danh sách + hộp thoại), phẳng, tone xanh ---- */
+.orgG { border-radius:10px; }
+.orgG + .orgG { margin-top:2px; }
+.orgRow { display:flex; align-items:center; gap:11px; padding:9px 8px; border-radius:10px; cursor:pointer; }
+.orgRow:hover { background:var(--soft); }
+.orgG.open > .orgRow { background:var(--soft); }
+.orgG .gav { width:28px; height:28px; border-radius:9px; flex:none; display:grid; place-items:center; background:var(--accent-soft); color:var(--accent); font-weight:700; font-size:11px; }
+.orgG .gmeta { flex:1; min-width:0; }
+.orgG .gmeta .h { font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.orgG .gmeta .u { color:var(--mute); font-size:11.5px; margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.orgG .gmeta .u b { color:var(--ink); font-weight:600; opacity:.75; }
+.pillN { font-size:10.5px; font-weight:700; padding:1px 8px; border-radius:999px; background:var(--busy-soft); color:var(--busy); }
+.chev { width:16px; height:16px; flex:none; color:var(--mute); transition:transform .15s; }
+.orgG.open .chev { transform:rotate(90deg); }
+.chev.sp { margin-left:8px; }
+.gbody { padding:2px 4px 8px; }
+.gbody .inner { background:var(--bg); border-radius:11px; padding:8px 10px; }
+.person { display:flex; align-items:center; gap:10px; padding:7px 4px; }
+.person + .person { box-shadow:inset 0 1px 0 var(--line); }
+.person .pav { width:25px; height:25px; border-radius:50%; flex:none; display:grid; place-items:center; background:var(--soft); color:var(--mute); font-weight:700; font-size:10px; }
+.person .pmeta { flex:1; min-width:0; }
+.person .pn { font-weight:600; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.person .pt { color:var(--mute); font-size:10.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.person .pleft { font:600 10px ui-monospace, Menlo, monospace; color:var(--busy); flex:none; }
+.person .poff { font-size:10.5px; color:var(--mute); flex:none; }
+.person button.px { margin:0; width:auto; border:0; background:none; color:var(--bad); font-size:14px; line-height:1; padding:3px 6px; border-radius:7px; }
+.person button.px:hover { background:var(--bad-soft); border-color:transparent; }
+.person button.pon { margin:0; width:auto; border:0; background:var(--accent-soft); color:var(--accent); font-size:11px; font-weight:650; padding:3px 9px; border-radius:7px; }
+.gbody .add { margin-top:8px; display:flex; align-items:center; justify-content:center; gap:6px; background:var(--accent-soft); color:var(--accent); border:0; }
+.gbody .add:hover { filter:brightness(1.04); }
+.gnote { display:flex; gap:7px; margin:9px 2px 0; color:var(--mute); font-size:10.5px; line-height:1.45; }
+.gnote svg { width:13px; height:13px; flex:none; margin-top:1px; color:var(--ok); }
+.gempty { color:var(--mute); font-size:11.5px; padding:4px 2px 2px; }
+
+/* hộp thoại thêm người */
+.dlgScrim { position:fixed; inset:0; background:rgba(12,16,22,.5); z-index:50; }
+.dlg { position:fixed; left:12px; right:12px; top:52px; overflow:hidden; z-index:51; background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(16,24,40,.3); padding:13px; }
+.dlgHead { display:flex; align-items:flex-start; gap:8px; margin-bottom:9px; }
+.dlgHead .ht { flex:1; min-width:0; }
+.dlgHead .ht b { font-weight:700; font-size:13.5px; display:block; }
+.dlgHead .ht small { color:var(--mute); font-size:11px; }
+.dlgHead .x { margin:0; width:24px; height:24px; padding:0; border:0; background:var(--soft); color:var(--mute); border-radius:7px; font-size:13px; line-height:1; }
+.dlgList { max-height:180px; overflow:auto; }
+.mrow { display:flex; align-items:center; gap:10px; padding:7px 4px; border-radius:8px; cursor:pointer; }
+.mrow:hover { background:var(--soft); }
+.mrow .chk { width:19px; height:19px; border-radius:6px; flex:none; background:var(--card); box-shadow:inset 0 0 0 1.6px var(--line); display:grid; place-items:center; color:#fff; }
+.mrow.sel .chk { background:var(--busy); box-shadow:none; }
+.mrow .mav { width:24px; height:24px; border-radius:50%; flex:none; display:grid; place-items:center; background:var(--soft); color:var(--mute); font-weight:700; font-size:10px; }
+.mrow .mmeta { flex:1; min-width:0; }
+.mrow .mn { font-weight:600; font-size:12px; }
+.mrow .me { color:var(--mute); font-size:10.5px; }
+.dlgHr { height:1px; background:var(--line); margin:8px 0; }
+.dur { display:flex; align-items:center; justify-content:space-between; gap:7px; padding:2px 4px; font-size:11.5px; color:var(--mute); }
+.dur select { width:auto; margin:0; padding:5px 8px; font-weight:650; color:var(--ink); background:var(--soft); border:1px solid var(--line); border-radius:8px; }
+.dlgWarn { display:flex; gap:8px; margin-top:9px; background:var(--warn-soft); border-radius:9px; padding:8px 10px; color:var(--warn); font-size:11px; line-height:1.5; }
+.dlgWarn svg { width:15px; height:15px; flex:none; margin-top:1px; }
+.dlgWarn div { min-width:0; }
+.dlgBtns { display:flex; gap:8px; margin-top:11px; }
+.dlgBtns button { margin:0; min-width:0; width:auto; }
+.dlgBtns .plain { flex:1; }
+.dlgBtns .primary { flex:1.4; }
+.dlgEmpty { color:var(--mute); font-size:12px; padding:8px 2px; text-align:center; }
