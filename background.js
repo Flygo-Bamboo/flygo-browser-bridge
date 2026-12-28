@@ -12,6 +12,7 @@ import { upload } from './uploads.js';
 import { chromeEmail, flygoUserName, migrateSource, resolveName, userRename } from './naming.js';
 import { learnPasswords, learnVault, pendingList, scrub, secretCancel, secretFill, secretRequest, vaultDelete, vaultFill, vaultList, vaultOffers } from './secrets.js';
 import { authMsg, bridgePub, bridgeSign, daemonFp, randomNonce, verifyDaemon } from './bridgeauth.js';
+import { GrantBook } from './grants.js';
 
 const VERSION = chrome.runtime.getManifest().version;
 const PING_MS = 20_000;
@@ -33,7 +34,27 @@ const st = {
 };
 // live.daemonPending: {pub, fp, changed} khoá daemon chờ Sếp duyệt. live.deniedPub: khoá vừa bị từ chối (không hỏi lại phiên này).
 // live.consentPending: {tabId, url, title} tab Sếp đang mở mà agent muốn dùng, chờ cho phép.
-const live = { control: {}, lastError: null, update: null, notice: null, orgs: [], curOrg: null, daemonPending: null, deniedPub: '', consentPending: null, uploadRoots: [] };
+const live = { control: {}, lastError: null, update: null, notice: null, orgs: [], curOrg: null, daemonPending: null, deniedPub: '', consentPending: null, uploadRoots: [], owner: {} };
+// live.owner: org id -> {owner:{sub,name,email}, members:[{sub,name,email}], ownerIsMe} từ /owner của daemon (CHƯA phát hành).
+// Rỗng => phần cấp-quyền-nhiều-người tự ẩn trong popup (available:false), bản này cài an toàn trước khi backend sẵn sàng.
+const grantBooks = new Map();   // org id -> GrantBook (cấp quyền tạm, trong bộ nhớ SW, reset khi SW tải lại)
+const ownerModel = (orgId) => live.owner[orgId] || null;
+const personInfo = (om, sub) => sub === om.owner?.sub ? { name: om.owner.name, email: om.owner.email }
+  : (om.members || []).find((x) => x.sub === sub) || {};
+function bookFor(orgId) {
+  const om = ownerModel(orgId); if (!om?.owner?.sub) return null;
+  let b = grantBooks.get(orgId);
+  if (!b || b.owner !== om.owner.sub) { b = new GrantBook(om.owner.sub); grantBooks.set(orgId, b); }
+  b.syncEnabled([om.owner.sub, ...(om.members || []).map((m) => m.sub)]);
+  return b;
+}
+function membersForAdd(om, b) {
+  const used = new Set(b ? [...b.served.keys(), ...b.off] : []);
+  return (om.members || []).filter((m) => m.sub !== om.owner?.sub && !used.has(m.sub)).map((m) => ({ sub: m.sub, name: m.name, email: m.email }));
+}
+// TODO(apprelay): sau mỗi thay đổi grant, khai lại members cho app trợ lý qua /relay/vn.flygo.ai.
+// Chưa nối (chờ daemon /owner + relay.open + app trợ lý phát hành) — hiện là no-op, popup vẫn phản ánh ngay.
+function declareOrg(_orgId) {}
 const consented = new Set();   // H1: tab Sếp đã cho phép agent dùng trong phiên service-worker này (tab agent tự tạo không cần)
 const conns = new Map();      // server url -> {ws, state, rtt, pingAt, pingTimer, error, since}
 const activity = new Map();   // server url -> last time an agent used this browser through it (popup "last activity")
@@ -761,7 +782,18 @@ async function snapshot() {
       rtt: c?.rtt ?? null, since: c?.since ?? null, lastAt: origin ? (activity.get(origin) ?? null) : null, error: c?.error ?? null,
       authed: c?.authed ?? false, pinned: !!st.daemonPub,
     },
-    orgs: (live.orgs || []).map((o) => ({ id: o.id, name: o.name, host: o.host, owner: o.owner, current: !!(cur && o.id === cur) })),
+    orgs: (live.orgs || []).map((o) => {
+      const base = { id: o.id, name: o.name, host: o.host, current: !!(cur && o.id === cur) };
+      const om = ownerModel(o.id);
+      if (!om?.owner?.sub) return { ...base, owner: typeof o.owner === 'string' ? { name: o.owner } : (o.owner || null), available: false };
+      const b = grantBooks.get(o.id);
+      return {
+        ...base, available: true, owner: om.owner, ownerIsMe: om.ownerIsMe !== false,
+        ownerOff: b ? b.ownerOff() : false,
+        grants: b ? b.grantsView().map((g) => ({ ...g, ...personInfo(om, g.sub) })) : [],
+        members: membersForAdd(om, b),
+      };
+    }),
     daemonPending: live.daemonPending ? { fp: live.daemonPending.fp, name: live.daemonPending.name, changed: !!live.daemonPending.changed } : null,
     consentPending: live.consentPending ? { title: live.consentPending.title, url: live.consentPending.url } : null,
     tabConsent: st.tabConsent,
@@ -802,6 +834,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'deny_tab': live.consentPending = null; render(); return snapshot();
       case 'set_tab_consent': st.tabConsent = !!msg.on; if (!st.tabConsent) consented.clear(); await save(); render(); return snapshot();
       case 'vault_fill': return { ok: await vaultFill(secretDeps, String(msg.id || '')) };   // M2: Sếp bấm điền mật khẩu đã nhớ
+      // Cấp quyền nhiều người (từ popup = máy của chủ, nên mặc nhiên là chủ). No-op khi daemon chưa có /owner.
+      case 'grant_add': {
+        const om = ownerModel(msg.org); const b = om?.ownerIsMe !== false ? bookFor(msg.org) : null;
+        if (b) { for (const sub of (Array.isArray(msg.subs) ? msg.subs : [msg.sub])) if (sub && om.members?.some((m) => m.sub === sub)) b.add(String(sub), Number(msg.hours) || undefined); declareOrg(msg.org); render(); }
+        return snapshot();
+      }
+      case 'grant_remove': { const b = grantBooks.get(msg.org); if (b) { b.remove(String(msg.sub || '')); declareOrg(msg.org); render(); } return snapshot(); }
+      case 'grant_reenable': { const b = bookFor(msg.org); if (b) { b.reenable(String(msg.sub || ''), Number(msg.hours) || undefined); declareOrg(msg.org); render(); } return snapshot(); }
     }
   })().then(reply, (e) => reply({ error: String(e?.message || e) }));
   return true;
