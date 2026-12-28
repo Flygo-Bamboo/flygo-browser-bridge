@@ -3,15 +3,24 @@
  "input": {
   "org": "online",
   "nonce": "AAECAwQFBgcICQoLDA0ODxAR",
-  "ext_pub": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOs0S7QVkhmn49iUN7ZVWT3mMqGKHi1wCR8sxV7S5iRJv4ymrpl--Oe3GXnfggHG9pg8HElYa9AEhXuNN2LDh5w",
-  "serves": "u-ba",
-  "press": "press-0001",
+  "ext_pub": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5W47EVclyj7Z8Dj48gxbxU05GrJ_v7hqWANICkGCYtUcdVO7gQ5-rjMeDIeSSXuPh6I0exB4i4MlsgpACRMsPA",
+  "members": [
+   {
+    "sub": "u-ba",
+    "press": "press-0001"
+   },
+   {
+    "sub": "u-chủ",
+    "press": "press-0002",
+    "until": 1798470000
+   }
+  ],
   "statement": {
    "c": {
     "v": 1,
     "typ": "flygo-browser",
     "org": "online",
-    "ext_pub": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOs0S7QVkhmn49iUN7ZVWT3mMqGKHi1wCR8sxV7S5iRJv4ymrpl--Oe3GXnfggHG9pg8HElYa9AEhXuNN2LDh5w",
+    "ext_pub": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5W47EVclyj7Z8Dj48gxbxU05GrJ_v7hqWANICkGCYtUcdVO7gQ5-rjMeDIeSSXuPh6I0exB4i4MlsgpACRMsPA",
     "machine": "AAAAAAAAAAAAAAAA",
     "owner": "u-chủ",
     "iat": 1798460000,
@@ -22,15 +31,15 @@
  },
  "private_jwk": {
   "kty": "EC",
-  "x": "Os0S7QVkhmn49iUN7ZVWT3mMqGKHi1wCR8sxV7S5iRI",
-  "y": "b-Mpq6Zfvjntxl534IBxvaYPBxJWGvQBIV7jTdiw4ec",
+  "x": "5W47EVclyj7Z8Dj48gxbxU05GrJ_v7hqWANICkGCYtU",
+  "y": "HHVTu4EOfq4zHgyHkkl7j4eiNHsQeIuDJbIKQAkTLDw",
   "crv": "P-256",
-  "d": "i1IATslvpeSGBU4fZecQOvKVDr-i6IcWDcXdteaDcUY"
+  "d": "6h-8vbiH8Ck_bsTUhU0q6gWCuEOWJYJ3SMDJSKBsHDQ"
  },
  "expect": {
-  "statement_sha256": "i4GQzMxNwLBaWB3L0C6JyWZh3knhZ3OcF0z_FrZMc80",
-  "message": "flygo-bx-reg/1\n{\"app\":\"vn.flygo.ai\",\"ext_pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOs0S7QVkhmn49iUN7ZVWT3mMqGKHi1wCR8sxV7S5iRJv4ymrpl--Oe3GXnfggHG9pg8HElYa9AEhXuNN2LDh5w\",\"nonce\":\"AAECAwQFBgcICQoLDA0ODxAR\",\"org\":\"online\",\"press\":\"press-0001\",\"serves\":\"u-ba\",\"statement_sha256\":\"i4GQzMxNwLBaWB3L0C6JyWZh3knhZ3OcF0z_FrZMc80\"}",
-  "browser_id": "zSiGAL2-FJ_E0FHe",
-  "valid_sig": "gK4qi5L2989tS_zFQLon5Uf0NrpCdB9xxjnYnNnobIksKq4tw7D11XdNTeWpJrEnrR-dgKIKO70peWYF9OoY3Q"
+  "statement_sha256": "nyxoC-eJJCwCZHo9M04XvExmjl7GDDUL30edhlgVAZc",
+  "message": "flygo-bx-reg/1\n{\"app\":\"vn.flygo.ai\",\"ext_pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5W47EVclyj7Z8Dj48gxbxU05GrJ_v7hqWANICkGCYtUcdVO7gQ5-rjMeDIeSSXuPh6I0exB4i4MlsgpACRMsPA\",\"members\":[{\"press\":\"press-0001\",\"sub\":\"u-ba\"},{\"press\":\"press-0002\",\"sub\":\"u-chủ\",\"until\":1798470000}],\"nonce\":\"AAECAwQFBgcICQoLDA0ODxAR\",\"org\":\"online\",\"statement_sha256\":\"nyxoC-eJJCwCZHo9M04XvExmjl7GDDUL30edhlgVAZc\"}",
+  "browser_id": "yJrU5guSKCIYF5WC",
+  "valid_sig": "LyAfLhZqYzaupcCBrx492xdcqnHR--XmFBuGKb0mcFrGDAxVHQiWzNzVk5r5u3XvBMXpg_nm_OpEyEIPPgdjbA"
  }
 }
