@@ -14,6 +14,8 @@ import { learnPasswords, learnVault, pendingList, scrub, secretCancel, secretFil
 import { authMsg, bridgePub, bridgeSign, daemonFp, randomNonce, verifyDaemon } from './bridgeauth.js';
 import { GrantBook } from './grants.js';
 import { parseSnapshot, ownerView, OWNER_SOFT_ERRORS } from './ownermodel.js';
+import { regMessage, sortMembers, BX_APP } from './apprelay.js';
+import { openCheck, encodeData, decodeData } from './relay.js';
 
 const VERSION = chrome.runtime.getManifest().version;
 const PING_MS = 20_000;
@@ -53,9 +55,8 @@ function membersForAdd(om, b) {
   const used = new Set(b ? [...b.served.keys(), ...b.off] : []);
   return (om.members || []).filter((m) => m.sub !== om.owner?.sub && !used.has(m.sub)).map((m) => ({ sub: m.sub, name: m.name, email: m.email }));
 }
-// TODO(apprelay): sau mỗi thay đổi grant, khai lại members cho app trợ lý qua /relay/vn.flygo.ai.
-// Chưa nối (chờ daemon /owner + relay.open + app trợ lý phát hành) — hiện là no-op, popup vẫn phản ánh ngay.
-function declareOrg(_orgId) {}
+// Sau mỗi thay đổi grant: khai lại members cho app trợ lý qua /relay (register thay thế toàn bộ danh sách).
+function declareOrg(orgId) { const r = relayConns.get(orgId); if (r) void relayRegister(r); }
 const consented = new Set();   // H1: tab Sếp đã cho phép agent dùng trong phiên service-worker này (tab agent tự tạo không cần)
 const conns = new Map();      // server url -> {ws, state, rtt, pingAt, pingTimer, error, since}
 const activity = new Map();   // server url -> last time an agent used this browser through it (popup "last activity")
@@ -134,6 +135,7 @@ const net = new Net({
 // ------------------------------------------------------------------ framing
 // Everything goes over the direct WebRTC channel when it is open (c.dc), else over the WebSocket.
 function sendTo(c, obj) {
+  if (c?.bx) return frame(obj, PART, (s) => { try { c.relay.ws.send(encodeData(c.ch, s)); } catch {} });   // kênh /relay: khung nhị phân 16B id + JSON
   if (c?.dc && rtcPort) {
     const id = c.server;
     return frame(obj, DC_PART, (s) => rtcPort.postMessage({ op: 'send', id, s }));
@@ -152,7 +154,7 @@ function frame(obj, part, out) {
   const k = `e${++partSeq}`, n = Math.ceil(s.length / part);
   for (let i = 0; i < n; i++) out(JSON.stringify({ t: 'part', k, i, n, d: s.slice(i * part, (i + 1) * part) }));
 }
-const sendAll = (obj) => { for (const c of conns.values()) sendTo(c, obj); };
+const sendAll = (obj) => { for (const c of conns.values()) if (!c.bx) sendTo(c, obj); };   // chỉ daemon /ws (kênh /relay đóng bằng {t:'close'})
 function joinPart(m, server) {
   if (m?.t !== 'part') return m;
   const key = `${server} ${m.k}`;
@@ -553,13 +555,19 @@ function ownerConnect(origin, orgId) {
   ws.onmessage = (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     if (m.t === 'snapshot') {
-      const model = parseSnapshot(m); ownerModels.set(orgId, model); live.owner[orgId] = ownerView(model);
-      const b = grantBooks.get(orgId); if (b && b.owner !== model.owner?.sub) grantBooks.delete(orgId);   // chủ máy đổi → bỏ sổ cấp quyền cũ
+      const prev = ownerModels.get(orgId), model = parseSnapshot(m);
+      ownerModels.set(orgId, model); live.owner[orgId] = ownerView(model);
+      if (prev && prev.owner?.sub !== model.owner?.sub) {   // chủ máy đổi: bỏ sổ cũ + nối lại /relay TRƯỚC khi register (app khỏi hiện sai chủ) — fix #1
+        grantBooks.delete(orgId); const r = relayConns.get(orgId); if (r) { try { r.ws?.close(); } catch {} }
+      } else void declareOrg(orgId);   // statement/members mới → khai lại cho app
       render();
     } else if (m.t === 'owner_keys') {
-      const model = ownerModels.get(orgId); if (model?.owner) model.owner.keys = Array.isArray(m.keys) ? m.keys : [];
+      const model = ownerModels.get(orgId);
+      if (model) { const who = m.owner === model.owner?.sub ? model.owner : model.members.find((x) => x.sub === m.owner); if (who) who.keys = Array.isArray(m.keys) ? m.keys : []; }
+      bxCloseWhere((c) => c.orgId === orgId && c.member === m.owner);   // khoá X đổi → đóng stream của X (mở lại cần proof mới)
+      void declareOrg(orgId);
     } else if (m.t === 'auth_dead') {
-      if (m.sub) { grantBooks.get(orgId)?.dropDead(String(m.sub)); render(); }
+      if (m.sub) { grantBooks.get(orgId)?.dropDead(String(m.sub)); bxCloseWhere((c) => c.orgId === orgId && c.member === String(m.sub)); void declareOrg(orgId); render(); }
     } else if (m.t === 'error' && OWNER_SOFT_ERRORS.has(m.code)) {
       // máy chưa trong sổ org / org không phải star: ẩn phần cấp quyền, giữ socket, thử lại hello thưa (~60s)
       delete live.owner[orgId]; ownerModels.delete(orgId);
@@ -580,12 +588,104 @@ function syncOwnerConns(origin) {
   for (const [id, o] of ownerWs) if (!want.has(id)) { try { o.ws?.close(); } catch {} ownerWs.delete(id); }
 }
 
+// ------------------------------------------------------------------ /relay/vn.flygo.ai: grantee điều khiển qua app trợ lý
+// Daemon chỉ tải byte → app /__flygo/browser. Giao thức ext↔app (spec §9): app gửi challenge → ext register (members từ GrantBook,
+// statement từ /owner) → app state; app mở kênh {t:'open',...} → ext kiểm proof (relay.openCheck) → {t:'opened'|close}; dữ liệu =
+// khung nhị phân 16B id + JSON ExtensionLink (vào thẳng incoming/rpc như /ws), tab cô lập theo scope (server="bx:"+scope).
+const relayConns = new Map();   // org id -> {ws, orgId, nonce, pingTimer, regTimes:[], chScope:Map(ch->scope)}
+const relayUrl = (origin) => origin.replace(/^http:/, 'ws:') + '/relay/' + BX_APP;
+const relayCtl = (r, obj) => { try { r.ws.send(JSON.stringify(obj)); } catch {} };
+
+async function relayRegister(r) {
+  const model = ownerModels.get(r.orgId);
+  if (!model?.statement || !r.nonce || r.ws?.readyState !== WebSocket.OPEN) return;   // chưa đủ statement/nonce → chờ
+  const now = Date.now(); r.regTimes = r.regTimes.filter((t) => now - t < 60_000);
+  if (r.regTimes.length >= 20) return;                                                // tự giới hạn <20/phút (daemon đóng 4429)
+  const b = grantBooks.get(r.orgId);
+  const members = sortMembers(b ? b.declare() : []);
+  let ext_pub = ''; try { ext_pub = await bridgePub(); } catch { return; }
+  const bi = await browserInfo();
+  const msg = await regMessage({ org: model.org, nonce: r.nonce, ext_pub, members, statement: model.statement });
+  let sig = ''; try { sig = await bridgeSign(msg); } catch { return; }
+  r.regTimes.push(now);
+  relayCtl(r, { t: 'register', v: 1, ext_pub, name: st.name || bi.engine, engine: bi.engine, os: bi.os, version: VERSION, members, statement: model.statement, sig });
+}
+
+async function relayOpen(r, open) {
+  const scope = String(open.scope || ''), ch = String(open.ch || '');
+  if (!scope || !ch) return relayCtl(r, { t: 'close', ch, code: 'bad_frame' });
+  const model = ownerModels.get(r.orgId), b = grantBooks.get(r.orgId);
+  const served = new Set(b ? b.declare().map((m) => m.sub) : []);
+  const chk = await openCheck(open, { served, model });
+  if (!chk.ok) return relayCtl(r, { t: 'close', ch, code: chk.code });
+  const server = 'bx:' + scope;
+  const old = conns.get(server);                                                      // 1 stream/scope: đóng cái cũ, GIỮ tab
+  if (old?.bx) { try { relayCtl(old.relay, { t: 'close', ch: old.ch, code: 'replaced' }); } catch {} old.relay.chScope.delete(old.ch); }
+  const c = { server, bx: true, relay: r, ch, scope, orgId: r.orgId, member: open.member, state: 'open', authed: true, dc: false, ws: null };
+  conns.set(server, c); r.chScope.set(ch, scope);
+  const who = (ownerView(model)?.members || []).find((m) => m.sub === open.member);
+  live.control[server] = { agent: who?.name || open.member, machine: open.machine, since: Date.now() };
+  relayCtl(r, { t: 'opened', ch });
+  blinkBadge(); refreshOverlays(server); render();
+}
+
+/** Đóng một kênh bx. dropTabs=true: bỏ ownership + nhả tab (mất relay / thu hồi / stop); false: hết lượt, GIỮ tab cho lượt sau. */
+function bxClose(server, dropTabs) {
+  const c = conns.get(server); if (!c?.bx) return;
+  conns.delete(server); delete live.control[server];
+  c.relay?.chScope.delete(c.ch);
+  if (dropTabs) void detachAll(server); else refreshOverlays(server);
+  refreshBadge(); render();
+}
+/** Đóng mọi kênh bx của một thành viên (thu hồi auth_dead) hoặc một org. */
+function bxCloseWhere(pred) { for (const c of [...conns.values()]) if (c.bx && pred(c)) bxClose(c.server, true); }
+
+function relayData(r, buf) {
+  const d = decodeData(buf); if (!d) return;
+  const scope = r.chScope.get(d.ch); if (!scope) return;                              // kênh chưa mở / đã đóng
+  const c = conns.get('bx:' + scope); if (!c?.bx) return;
+  incoming(c, d.text);                                                                // JSON thô → joinPart + rpc như /ws
+}
+
+function relayConnect(origin, orgId) {
+  if (relayConns.has(orgId)) return;
+  const r = { ws: null, orgId, nonce: null, pingTimer: null, regTimes: [], chScope: new Map() };
+  relayConns.set(orgId, r);
+  let ws; try { ws = new WebSocket(relayUrl(origin)); } catch { relayConns.delete(orgId); return; }
+  ws.binaryType = 'arraybuffer'; r.ws = ws;
+  ws.onopen = () => { r.pingTimer = setInterval(() => relayCtl(r, { t: 'ping' }), PING_MS); };
+  ws.onmessage = (ev) => {
+    if (typeof ev.data !== 'string') return relayData(r, ev.data);
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    switch (m.t) {
+      case 'challenge': r.nonce = m.nonce; void relayRegister(r); break;
+      case 'open': void relayOpen(r, m); break;
+      case 'close': { const scope = r.chScope.get(m.ch); if (scope) bxClose('bx:' + scope, false); break; }
+      case 'ping': relayCtl(r, { t: 'pong' }); break;
+      // 'state' / 'refused' / 'pong': app tự theo dõi; popup lấy từ GrantBook. refused → chờ challenge mới.
+    }
+  };
+  ws.onclose = () => {
+    if (relayConns.get(orgId) === r) { clearInterval(r.pingTimer); relayConns.delete(orgId); }
+    for (const scope of new Set(r.chScope.values())) bxClose('bx:' + scope, true);    // mất relay: bỏ ownership + nhả tab
+    render();
+  };
+  ws.onerror = () => {};
+}
+
+function syncRelayConns(origin) {
+  if (!origin || st.disabled) { for (const r of relayConns.values()) { try { r.ws?.close(); } catch {} } relayConns.clear(); return; }
+  const star = new Set(Object.keys(live.owner));                                      // org có /owner snapshot = star
+  for (const id of star) relayConnect(origin, id);
+  for (const [id, r] of relayConns) if (!star.has(id)) { try { r.ws?.close(); } catch {} relayConns.delete(id); }
+}
+
 async function tick() {
   await loaded;
   if (tickTimer) { clearTimeout(tickTimer); tickTimer = null; }
   pruneRemote();   // chỉ nối daemon cùng máy; quên mọi máy chủ ngoài còn sót từ bản cũ
   await refreshName();
-  if (st.disabled) { for (const s of [...conns.keys()]) closeConn(s, 'disabled'); syncOwnerConns(null); render(); tickTimer = setTimeout(() => void tick(), 5000); return; }
+  if (st.disabled) { for (const s of [...conns.keys()]) closeConn(s, 'disabled'); syncOwnerConns(null); syncRelayConns(null); render(); tickTimer = setTimeout(() => void tick(), 5000); return; }
   const origin = await daemonDiscover();   // Flygo daemon cùng máy: tự nối, không cần đăng nhập
   for (const server of Object.keys(st.servers)) {
     if (!conns.has(server) && isDaemon(server) && st.pairings[server]?.token) connect(server);
@@ -593,6 +693,7 @@ async function tick() {
   // Daemon biến mất (tắt / đổi cổng): đóng kết nối tương ứng.
   for (const s of [...conns.keys()]) if (!st.servers[s]) closeConn(s, 'daemon gone');
   syncOwnerConns(origin);   // mở /owner cho mỗi org daemon phục vụ; đóng org không còn
+  syncRelayConns(origin);   // org star (có /owner) → nối /relay cho grantee điều khiển qua app
   render();
   tickTimer = setTimeout(() => void tick(), conns.size ? 30_000 : 5000);
 }
@@ -807,7 +908,7 @@ function newer(a, b) {
 }
 
 // ------------------------------------------------------------------ badge + popup
-const openConns = () => [...conns.values()].filter((c) => c.state === 'open');
+const openConns = () => [...conns.values()].filter((c) => c.state === 'open' && !c.bx);
 function refreshBadge() {
   const active = Object.keys(live.control).length > 0;
   const on = openConns().length > 0;
@@ -867,7 +968,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         return snapshot();
       }
       case 'refresh_name': await refreshName(); return snapshot();
-      case 'stop': sendAll({ t: 'stop' }); await detachAll(); live.control = {}; render(); return snapshot();
+      case 'stop': {
+        for (const c of [...conns.values()]) if (c.bx) { try { relayCtl(c.relay, { t: 'close', ch: c.ch, code: 'stopped' }); } catch {} bxClose(c.server, true); }
+        sendAll({ t: 'stop' }); await detachAll(); live.control = {}; render(); return snapshot();
+      }
       case 'preview_effect': {
         // Popup "thử hiệu ứng" (kiểm tra): show the effect on the active tab for 3 s.
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
