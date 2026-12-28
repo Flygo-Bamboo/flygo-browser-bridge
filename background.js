@@ -196,14 +196,31 @@ async function showAgentTab(server) {
   return id;
 }
 
+// A/E: agent KHÔNG được chạm trang hệ thống/extension. Điều hướng tab tới chrome-extension://…/popup.html rồi Runtime.evaluate
+// sẽ chạy mã TRONG origin của extension (gọi được grant_add, đọc tên khoá/daemonKey). Chặn tạo-tab + Page.navigate tới các scheme
+// này, chặn MỌI lệnh CDP khi tab đang ở đó (kiểm đồng bộ qua tabUrl), và gỡ debugger ngay khi tab điều hướng tới đó (onUpdated).
+const BLOCKED_SCHEME = /^(chrome-extension|chrome|devtools|file|view-source|chrome-untrusted|edge):/i;
+const blockedUrl = (u) => BLOCKED_SCHEME.test(String(u || '').trim());
+const tabUrl = new Map();   // tabId -> url hiện tại (cập nhật qua onUpdated / lúc attach-create)
+/** Luồng bx: của NGƯỜI ĐƯỢC CẤP (không phải chủ) → bị siết tab/log; luồng chủ (qua app) và /ws coi như chủ, không siết. */
+function isGranteeServer(server) {
+  if (!server.startsWith('bx:')) return false;
+  const c = conns.get(server);
+  return !!c?.bx && !bookFor(c.orgId)?.isOwner(c.member);
+}
+
 async function rpc(server, method, params) {
+  const grantee = isGranteeServer(server);
   switch (method) {
     case 'chrome.debugger.attach': {
       const [target, ver] = params;
       const owner = tabOwner.get(target.tabId), bx = server.startsWith('bx:');
       if (owner && owner !== server && (bx || owner.startsWith('bx:') || attached.has(target.tabId) || attaching.has(target.tabId))) throw new Error('Tab đang được agent của máy chủ khác điều khiển');
-      // Người được cấp CHỈ điều khiển tab do chính luồng này tạo (đã sở hữu). Chặn chiếm tab sẵn của chủ lẫn tab mồ côi của phiên khác (#9).
-      if (bx && owner !== server) throw new Error('Agent được cấp quyền chỉ điều khiển tab do chính nó mở');
+      const info0 = await chrome.tabs.get(target.tabId).catch(() => null);
+      if (blockedUrl(info0?.url)) throw new Error('Không điều khiển trang hệ thống/extension');   // A/E
+      if (info0) tabUrl.set(target.tabId, info0.url);
+      // Người được cấp CHỈ điều khiển tab do chính luồng này tạo (đã sở hữu). Chặn chiếm tab sẵn của chủ lẫn tab mồ côi của phiên khác (#9). CHỦ (qua app) không bị siết (D).
+      if (grantee && owner !== server) throw new Error('Agent được cấp quyền chỉ điều khiển tab do chính nó mở');
       // H1: tab Sếp đang mở sẵn (không phải tab agent tự tạo) cần Sếp cho phép trước lần điều khiển đầu. Mặc định bật (an toàn).
       if (!agentTabs.has(target.tabId) && !st.tabConsent && !consented.has(target.tabId)) {
         const tab = await chrome.tabs.get(target.tabId).catch(() => null);
@@ -240,6 +257,8 @@ async function rpc(server, method, params) {
     case 'chrome.debugger.sendCommand': {
       const [target, m, p] = params;
       if (tabOwner.get(target.tabId) !== server) throw new Error('Tab không thuộc phiên điều khiển này');
+      if (blockedUrl(tabUrl.get(target.tabId))) throw new Error('Tab đang ở trang hệ thống/extension — không nhận lệnh');   // A/E: tab đã điều hướng tới chrome-extension:/chrome:/file:…
+      if (m === 'Page.navigate' && blockedUrl(p?.url)) throw new Error('Không điều hướng tới trang hệ thống/extension');   // A/E
       // M2: ngay sau khi điền mật khẩu, chặn các lệnh đọc nội dung trang vài giây (giảm cơ hội agent đọc ngược giá trị vừa điền).
       const lockUntil = secretLock.get(target.tabId) || 0;
       if (lockUntil > Date.now()) { if (/^(Runtime\.(evaluate|callFunctionOn|getProperties)|DOM\.(getAttributes|getOuterHTML|getBoxModel|getContentQuads)|DOMSnapshot\.|Accessibility\.)/.test(m)) throw new Error('Vừa điền mật khẩu vào tab này — tạm khoá đọc trang vài giây (chống rò mật khẩu).'); }
@@ -255,17 +274,19 @@ async function rpc(server, method, params) {
     }
     case 'chrome.tabs.create': {
       const [opts] = params;
+      if (blockedUrl(opts?.url)) throw new Error('Không mở trang hệ thống/extension');   // A/E
       creatingFor = server;
       let tab;
       try { tab = await chrome.tabs.create({ url: opts?.url || 'about:blank', active: !!opts?.active }); } finally { creatingFor = null; }
       agentTabs.add(tab.id);
       tabOwner.set(tab.id, server);
+      tabUrl.set(tab.id, tab.url || opts?.url || 'about:blank');
       void addToGroup(tab.id);
       return tab;
     }
     case 'chrome.tabs.remove': {
       const [tabId] = params;
-      if ((server.startsWith('bx:') || tabOwner.has(tabId)) && tabOwner.get(tabId) !== server) throw new Error('Tab không thuộc phiên điều khiển này');
+      if ((grantee || tabOwner.has(tabId)) && tabOwner.get(tabId) !== server) throw new Error('Tab không thuộc phiên điều khiển này');
       await chrome.tabs.remove(tabId).catch(() => {});
       return {};
     }
@@ -275,14 +296,14 @@ async function rpc(server, method, params) {
     }
     case 'flygo.tabs': {
       // Background mode: the agent's own tabs (made by an agent earlier, or in the "Flygo AI" group), never the user's tab in view.
-      const bx = server.startsWith('bx:');   // người được cấp: CHỈ thấy tab do chính mình mở (không lộ tab riêng của chủ — #15)
+      // NGƯỜI ĐƯỢC CẤP (grantee): CHỈ thấy tab do chính mình mở (không lộ tab riêng của chủ — #15). Chủ (qua app) + /ws: như cũ.
       if (params?.agent_only) {
         const group = groupId !== null ? await chrome.tabGroups.get(groupId).catch(() => null) : null;
         const out = [];
         for (const t of await chrome.tabs.query({})) {
           if (t.id === undefined || !(agentTabs.has(t.id) || (group && t.groupId === group.id))) continue;
           const o = tabOwner.get(t.id);
-          if (o ? o !== server : bx) continue;
+          if (o ? o !== server : grantee) continue;
           out.push({ id: t.id, url: t.url, title: t.title, active: !!t.active, used_by_agent: attached.has(t.id) });
         }
         return out;
@@ -293,13 +314,13 @@ async function rpc(server, method, params) {
       for (const t of await chrome.tabs.query(params?.active_only ? { active: true } : {})) {
         if (t.id === undefined || /^(chrome|edge|devtools|chrome-extension):/i.test(t.url || '')) continue;
         const o = tabOwner.get(t.id);
-        if (bx ? o !== server : (o && o !== server && (attached.has(t.id) || attaching.has(t.id)))) continue;
+        if (grantee ? o !== server : (o && o !== server && (attached.has(t.id) || attaching.has(t.id)))) continue;
         out.push({ id: t.id, url: t.url, title: t.title, active: !!t.active, used_by_agent: attached.has(t.id) });
       }
       return out;
     }
     case 'tools/call': {
-      const nm = params?.name, c = conns.get(server), grantee = c?.bx && !bookFor(c.orgId)?.isOwner(c.member);
+      const nm = params?.name;
       if (/^browser_grant_/.test(nm)) return await grantTool(server, nm, params?.arguments || {});
       // #10: log mạng + quy tắc mạng dùng chung cả trình duyệt → chỉ CHỦ đọc/sửa, không lộ request của tab chủ cho người được cấp.
       if (grantee && NET_OPS[nm]) return { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'owner_only', detail: 'Log/quy tắc mạng dùng chung — chỉ chủ trình duyệt được dùng' }) }] };
@@ -311,7 +332,10 @@ async function rpc(server, method, params) {
     case 'flygo.detachAll': await detachAll(server); return { ok: true };
     case 'flygo.fetch': return await fetchForAgent(params?.url, params?.max_bytes);
     default:
-      if (method.startsWith('flygo.net.')) return await net.handle(method.slice('flygo.net.'.length), params || {});
+      if (method.startsWith('flygo.net.')) {
+        if (grantee) throw new Error('Log/quy tắc mạng dùng chung — chỉ chủ trình duyệt');   // B: chặn gọi thẳng flygo.net.* vòng qua tools/call
+        return await net.handle(method.slice('flygo.net.'.length), params || {});
+      }
       throw new Error(`unsupported: ${method}`);
   }
 }
@@ -328,7 +352,9 @@ async function grantTool(server, name, a) {
   if (!r.sub) return out({ ok: false, error: 'unknown_member', detail: 'Không tìm thấy thành viên đang bật trong org' });
   const nm = personInfo(om, r.sub).name;
   if (name === 'browser_grant_remove') { b.remove(r.sub); declareOrg(c.orgId); render(); return out({ ok: true, removed: { sub: r.sub, name: nm }, grants: grants() }); }
-  const g = b.add(r.sub, a?.hours); declareOrg(c.orgId); render();
+  const g = b.add(r.sub, a?.hours);
+  if (g.error === 'limit') return out({ ok: false, error: 'limit', detail: 'Tối đa 7 người ngoài chủ' });
+  declareOrg(c.orgId); render();
   return out({ ok: true, granted: { sub: r.sub, name: nm, until: Math.floor(g.until / 1000) }, grants: grants() });
 }
 
@@ -498,13 +524,22 @@ function blinkBadge() {
 }
 // Page reloads remove the effect: put it back while the agent is still in control.
 chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.url) {
+    tabUrl.set(tabId, info.url);
+    if (attached.has(tabId) && blockedUrl(info.url)) {   // A/E: agent điều hướng tab tới chrome-extension:/chrome:/file:… → GỠ debugger ngay, lệnh CDP sau vô hiệu
+      void overlay(tabId, false);
+      void chrome.debugger.detach({ tabId }).catch(() => {});
+      attached.delete(tabId); tabOwner.delete(tabId);
+      refreshBadge(); return;
+    }
+  }
   if (info.status !== 'complete' || !attached.has(tabId)) return;
   const owner = tabOwner.get(tabId);
   if (owner && live.control[owner]) void overlay(tabId, true, controlLabel(owner));
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
   const c = ownerConn(tabId);
-  attached.delete(tabId); agentTabs.delete(tabId); tabOwner.delete(tabId); consented.delete(tabId);
+  attached.delete(tabId); agentTabs.delete(tabId); tabOwner.delete(tabId); consented.delete(tabId); tabUrl.delete(tabId);
   if (live.consentPending?.tabId === tabId) { live.consentPending = null; render(); }
   if (c) sendTo(c, { method: 'chrome.tabs.onRemoved', params: [tabId] }); else sendAll({ method: 'chrome.tabs.onRemoved', params: [tabId] });
   refreshBadge();
@@ -591,8 +626,17 @@ function ownerConnect(origin, orgId) {
       if (model) { const who = m.owner === model.owner?.sub ? model.owner : model.members.find((x) => x.sub === m.owner); if (who) who.keys = Array.isArray(m.keys) ? m.keys : []; }
       bxCloseWhere((c) => c.orgId === orgId && c.member === m.owner);   // khoá X đổi → đóng stream của X (mở lại cần proof mới)
       void declareOrg(orgId);
-    } else if (m.t === 'auth_dead') {
-      if (m.sub) { grantBooks.get(orgId)?.dropDead(String(m.sub)); bxCloseWhere((c) => c.orgId === orgId && c.member === String(m.sub)); void declareOrg(orgId); render(); }
+    } else if (m.t === 'auth_dead' && m.sub) {
+      const model = ownerModels.get(orgId), sub = String(m.sub);
+      if (m.key) {   // C: chỉ MỘT khoá phụ chết → bỏ khoá khỏi model + revoked, GIỮ người (chủ không mất trình duyệt, popup vẫn có "Bật lại")
+        const who = model && (sub === model.owner?.sub ? model.owner : model.members.find((x) => x.sub === sub));
+        if (who) who.keys = (who.keys || []).filter((k) => k.id !== m.key);
+        if (model) model.revoked = { keys: [...(model.revoked?.keys || []), m.key], machines: model.revoked?.machines || [] };
+      } else {       // cả người bị gỡ (không còn khoá nào)
+        grantBooks.get(orgId)?.dropDead(sub);
+      }
+      bxCloseWhere((c) => c.orgId === orgId && c.member === sub);   // đóng luồng của người đó (mở lại bằng khoá còn sống nếu còn)
+      void declareOrg(orgId); render();
     } else if (m.t === 'error' && OWNER_SOFT_ERRORS.has(m.code)) {
       // máy chưa trong sổ org / org không phải star: ẩn phần cấp quyền, giữ socket, thử lại hello thưa (~60s)
       delete live.owner[orgId]; ownerModels.delete(orgId);
@@ -626,7 +670,11 @@ async function relayRegister(r) {
   r.dirty = true;                                                                     // "có thứ cần khai" — xoá chỉ khi register xong
   if (!model?.statement || !r.nonce || r.ws?.readyState !== WebSocket.OPEN) return;    // chưa đủ statement/nonce → chờ challenge
   const now = Date.now(); r.regTimes = r.regTimes.filter((t) => now - t < 60_000);
-  if (r.regTimes.length >= 20) return;                                                // tự giới hạn <20/phút (daemon đóng 4429)
+  if (r.regTimes.length >= 20) {                                                      // tự giới hạn <20/phút (daemon đóng 4429)
+    clearTimeout(r.regRetry);                                                         // G: hết hạn mức → hẹn khai lại khi cửa sổ 60s trống (nonce chưa tiêu, dirty còn true), đừng bỏ âm thầm
+    r.regRetry = setTimeout(() => void relayRegister(r), Math.max(1000, 60_000 - (now - r.regTimes[0]) + 50));
+    return;
+  }
   const nonce = r.nonce; r.nonce = null; r.dirty = false;                             // nonce dùng một lần; không khai lại tới khi có thay đổi (chống lặp #2)
   const b = bookFor(r.orgId);                                                         // bookFor: chủ LUÔN có mặt kể cả khi chưa mở popup (#1)
   const members = sortMembers(b ? b.declare() : []);
@@ -683,7 +731,7 @@ function relayData(r, buf) {
 
 function relayConnect(origin, orgId) {
   if (relayConns.has(orgId)) return;
-  const r = { ws: null, orgId, nonce: null, pingTimer: null, regTimes: [], chScope: new Map() };
+  const r = { ws: null, orgId, nonce: null, pingTimer: null, regRetry: null, regTimes: [], chScope: new Map() };
   relayConns.set(orgId, r);
   let ws; try { ws = new WebSocket(relayUrl(origin)); } catch { relayConns.delete(orgId); return; }
   ws.binaryType = 'arraybuffer'; r.ws = ws;
@@ -701,7 +749,7 @@ function relayConnect(origin, orgId) {
     }
   };
   ws.onclose = () => {
-    if (relayConns.get(orgId) === r) { clearInterval(r.pingTimer); relayConns.delete(orgId); }
+    if (relayConns.get(orgId) === r) { clearInterval(r.pingTimer); clearTimeout(r.regRetry); relayConns.delete(orgId); }
     for (const scope of new Set(r.chScope.values())) bxClose('bx:' + scope, true);    // mất relay: bỏ ownership + nhả tab
     render();
   };
@@ -991,6 +1039,9 @@ function render() { refreshBadge(); chrome.runtime.sendMessage({ type: 'state' }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || msg?.target === 'offscreen') return;
+  // A: lệnh popup CHỈ nhận từ action popup thật (sender.tab === undefined). Nếu agent điều hướng một tab tới popup.html rồi
+  // chèn script gọi grant_add thì sender.tab có giá trị → chặn (kiểm sender.url không đủ vì đó đúng là popup.html thật).
+  if (sender.tab) { reply({ error: 'forbidden' }); return; }
   (async () => {
     await loaded;
     switch (msg.type) {

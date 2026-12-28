@@ -20,6 +20,7 @@ export function parseSnapshot(m) {
     machine: m.machine ? { id: str(m.machine.id), spki: str(m.machine.spki) } : null,
     owner, members,
     machines: Array.isArray(m.machines) ? m.machines : [],
+    origins: Array.isArray(m.origins) ? m.origins.map(String) : [],   // origin tổ chức bảo lãnh cho passkey Android; daemon cũ không có → [] (chỉ https)
     revoked: { keys: m.revoked?.keys ?? [], machines: m.revoked?.machines ?? [] },
     statement: m.statement ?? null,
     at: Number(m.at) || Date.now(),

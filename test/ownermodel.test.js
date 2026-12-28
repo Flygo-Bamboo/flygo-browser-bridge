@@ -62,3 +62,9 @@ test('bảng mã lỗi: soft ⊂ all; org_unknown/bad_hello là cứng', () => {
   expect(OWNER_SOFT_ERRORS.has('org_unknown')).toBe(false);
   expect(OWNER_SOFT_ERRORS.has('bad_hello')).toBe(false);
 });
+
+test('parseSnapshot đọc origins (allowlist Android); daemon cũ không có → []', () => {
+  const m = parseSnapshot({ ...SNAP, origins: ['https://online.organization.flygo.vn', 'android:apk-key-hash:AAAA'] });
+  expect(m.origins).toEqual(['https://online.organization.flygo.vn', 'android:apk-key-hash:AAAA']);
+  expect(parseSnapshot(SNAP).origins).toEqual([]);
+});

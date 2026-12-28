@@ -129,7 +129,10 @@ export async function verifyBrowserProof(v, p, revoked = {}) {
   if (revoked.keys?.has(del.key) || revoked.spki?.has(del.spki)) return 'revoked';
   const a = del.assertion; if (!a || a.key !== del.key || a.type !== undefined || a.ids !== undefined) return 'bad_delegation';
   const dch = await delegationChallenge(del);
-  if (!(await verifyKeySig(k, a, del.pair ? await pairedChallenge(dch, del.pair) : dch, { rpId: v.domain, origins: ['https://' + v.domain] }))) return 'bad_delegation';
+  // origins = ['https://'+domain] + các origin tổ chức bảo lãnh (vd "android:apk-key-hash:…" cho passkey app Android) từ /owner snapshot.
+  // Chỉ nới client.origin TRONG clientDataJSON (webauthnVerify dòng ~83); del.origin ở trên vẫn buộc 'https://'+domain.
+  const allow = ['https://' + v.domain, ...(Array.isArray(v.origins) ? v.origins : [])];
+  if (!(await verifyKeySig(k, a, del.pair ? await pairedChallenge(dch, del.pair) : dch, { rpId: v.domain, origins: allow }))) return 'bad_delegation';
   // 2) giấy khoá app do khoá phiên ký
   if (doc.typ !== 'flygo-appkey' || doc.v !== 1 || doc.org !== v.org || doc.sub !== v.owner.sub || !Number.isInteger(doc.iat) || !Number.isInteger(doc.exp)) return 'bad_appkey';
   if (!(await verifySessionSig(del.spki, APPKEY_PREFIX + canonical(doc), String(t.appkey.dsig ?? '')))) return 'bad_appkey';

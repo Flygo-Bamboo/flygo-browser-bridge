@@ -120,3 +120,12 @@ test('resolveMember: sub chính xác, tên duy nhất, trùng tên → ambiguous
   expect(resolveMember('Minh', en).candidates.length).toBe(2);
   expect(resolveMember('ai-do', en)).toEqual({ none: true });
 });
+
+test('add: trần 8 (chủ + 7) — người thứ 8 ngoài chủ bị từ chối limit, gia hạn người cũ vẫn được', () => {
+  const b = new GrantBook('u-ba', () => 'press-xyz-123456');
+  for (let i = 1; i <= 7; i++) expect(b.add('u-' + i, 4).error).toBeUndefined();   // chủ + 7 = 8
+  expect(b.declare().length).toBe(8);
+  expect(b.add('u-8', 4)).toEqual({ error: 'limit' });                              // người thứ 8 ngoài chủ → vượt trần
+  expect(b.add('u-3', 8).error).toBeUndefined();                                    // gia hạn người đang phục vụ: không tính thêm
+  expect(b.declare().length).toBe(8);
+});

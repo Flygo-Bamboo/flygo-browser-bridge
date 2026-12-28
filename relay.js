@@ -24,6 +24,7 @@ export async function openCheck(open, ctx) {
   const v = {
     org: model.org, domain: model.domain, machine: String(open.machine || ''),  // máy mà agent nhắm tới (từ định danh daemon ký), KHÔNG phải máy của trình duyệt (#4)
     machines: (model.machines || []).map((m) => ({ id: m.id, spki: m.spki })),
+    origins: model.origins || [],                                           // origin tổ chức bảo lãnh (Android passkey)
     owner: { sub: member, keys: liveKeysFor(model, member) },               // X = member đang phục vụ
   };
   const revoked = ctx.revoked || {

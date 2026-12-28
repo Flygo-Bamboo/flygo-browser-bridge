@@ -57,7 +57,8 @@ export class GrantBook {
   add(sub, hours, now = Date.now()) {
     const until = now + clampHours(hours) * 3600_000;
     const cur = this.served.get(sub);
-    if (cur && !this.off.has(sub)) { cur.until = until; return { ...cur }; }
+    if (cur && !this.off.has(sub)) { cur.until = until; return { ...cur }; }   // đang phục vụ → chỉ gia hạn, không tăng số
+    if (this.declare(now).length >= 8) return { error: 'limit' };              // trần 8 (chủ + tối đa 7 người) — app từ chối >8 (F)
     this.off.delete(sub);
     const m = { sub, press: this.mk(), until, source: sub === this.owner ? 'owner' : 'grant' };
     this.served.set(sub, m);
