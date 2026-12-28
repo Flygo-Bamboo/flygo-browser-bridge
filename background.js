@@ -12,7 +12,7 @@ import { upload } from './uploads.js';
 import { chromeEmail, flygoUserName, migrateSource, resolveName, userRename } from './naming.js';
 import { learnPasswords, learnVault, pendingList, scrub, secretCancel, secretFill, secretRequest, vaultDelete, vaultFill, vaultList, vaultOffers } from './secrets.js';
 import { authMsg, bridgePub, bridgeSign, daemonFp, randomNonce, verifyDaemon } from './bridgeauth.js';
-import { GrantBook } from './grants.js';
+import { GrantBook, resolveMember } from './grants.js';
 import { parseSnapshot, ownerView, OWNER_SOFT_ERRORS } from './ownermodel.js';
 import { regMessage, sortMembers, BX_APP } from './apprelay.js';
 import { openCheck, encodeData, decodeData } from './relay.js';
@@ -200,8 +200,10 @@ async function rpc(server, method, params) {
   switch (method) {
     case 'chrome.debugger.attach': {
       const [target, ver] = params;
-      const owner = tabOwner.get(target.tabId);
-      if ((attached.has(target.tabId) || attaching.has(target.tabId)) && owner && owner !== server) throw new Error('Tab đang được agent của máy chủ khác điều khiển');
+      const owner = tabOwner.get(target.tabId), bx = server.startsWith('bx:');
+      if (owner && owner !== server && (bx || owner.startsWith('bx:') || attached.has(target.tabId) || attaching.has(target.tabId))) throw new Error('Tab đang được agent của máy chủ khác điều khiển');
+      // Người được cấp CHỈ điều khiển tab do chính luồng này tạo (đã sở hữu). Chặn chiếm tab sẵn của chủ lẫn tab mồ côi của phiên khác (#9).
+      if (bx && owner !== server) throw new Error('Agent được cấp quyền chỉ điều khiển tab do chính nó mở');
       // H1: tab Sếp đang mở sẵn (không phải tab agent tự tạo) cần Sếp cho phép trước lần điều khiển đầu. Mặc định bật (an toàn).
       if (!agentTabs.has(target.tabId) && !st.tabConsent && !consented.has(target.tabId)) {
         const tab = await chrome.tabs.get(target.tabId).catch(() => null);
@@ -263,7 +265,7 @@ async function rpc(server, method, params) {
     }
     case 'chrome.tabs.remove': {
       const [tabId] = params;
-      if (tabOwner.has(tabId) && tabOwner.get(tabId) !== server) throw new Error('Tab không thuộc phiên điều khiển này');
+      if ((server.startsWith('bx:') || tabOwner.has(tabId)) && tabOwner.get(tabId) !== server) throw new Error('Tab không thuộc phiên điều khiển này');
       await chrome.tabs.remove(tabId).catch(() => {});
       return {};
     }
@@ -273,13 +275,14 @@ async function rpc(server, method, params) {
     }
     case 'flygo.tabs': {
       // Background mode: the agent's own tabs (made by an agent earlier, or in the "Flygo AI" group), never the user's tab in view.
+      const bx = server.startsWith('bx:');   // người được cấp: CHỈ thấy tab do chính mình mở (không lộ tab riêng của chủ — #15)
       if (params?.agent_only) {
         const group = groupId !== null ? await chrome.tabGroups.get(groupId).catch(() => null) : null;
         const out = [];
         for (const t of await chrome.tabs.query({})) {
           if (t.id === undefined || !(agentTabs.has(t.id) || (group && t.groupId === group.id))) continue;
           const o = tabOwner.get(t.id);
-          if (o && o !== server) continue;
+          if (o ? o !== server : bx) continue;
           out.push({ id: t.id, url: t.url, title: t.title, active: !!t.active, used_by_agent: attached.has(t.id) });
         }
         return out;
@@ -290,12 +293,18 @@ async function rpc(server, method, params) {
       for (const t of await chrome.tabs.query(params?.active_only ? { active: true } : {})) {
         if (t.id === undefined || /^(chrome|edge|devtools|chrome-extension):/i.test(t.url || '')) continue;
         const o = tabOwner.get(t.id);
-        if (o && o !== server && (attached.has(t.id) || attaching.has(t.id))) continue;
+        if (bx ? o !== server : (o && o !== server && (attached.has(t.id) || attaching.has(t.id)))) continue;
         out.push({ id: t.id, url: t.url, title: t.title, active: !!t.active, used_by_agent: attached.has(t.id) });
       }
       return out;
     }
-    case 'tools/call': return await callDeclared(params?.name, params?.arguments || {});
+    case 'tools/call': {
+      const nm = params?.name, c = conns.get(server), grantee = c?.bx && !bookFor(c.orgId)?.isOwner(c.member);
+      if (/^browser_grant_/.test(nm)) return await grantTool(server, nm, params?.arguments || {});
+      // #10: log mạng + quy tắc mạng dùng chung cả trình duyệt → chỉ CHỦ đọc/sửa, không lộ request của tab chủ cho người được cấp.
+      if (grantee && NET_OPS[nm]) return { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'owner_only', detail: 'Log/quy tắc mạng dùng chung — chỉ chủ trình duyệt được dùng' }) }] };
+      return await callDeclared(nm, params?.arguments || {});
+    }
     case 'flygo.secret_request': return await secretRequest(secretDeps, server, params);
     case 'flygo.secret_fill': return await secretFill(secretDeps, server, params);
     case 'flygo.upload': return await upload(secretDeps, server, params);
@@ -305,6 +314,22 @@ async function rpc(server, method, params) {
       if (method.startsWith('flygo.net.')) return await net.handle(method.slice('flygo.net.'.length), params || {});
       throw new Error(`unsupported: ${method}`);
   }
+}
+
+/** browser_grant_* : CHỈ chủ trình duyệt (kiểm qua luồng bx + GrantBook.isOwner). Cấp/thu/xem người được phục vụ của org. */
+async function grantTool(server, name, a) {
+  const out = (o) => ({ ...(o.ok ? {} : { isError: true }), content: [{ type: 'text', text: JSON.stringify(o) }] });
+  const c = conns.get(server), om = c?.bx ? ownerModel(c.orgId) : null, b = om ? bookFor(c.orgId) : null;
+  if (!b || !b.isOwner(c.member)) return out({ ok: false, error: 'not_owner', detail: 'Chỉ chủ trình duyệt mới cấp/thu quyền' });
+  const grants = () => b.grantsView().map((g) => ({ ...g, name: personInfo(om, g.sub).name }));
+  if (name === 'browser_grant_list') return out({ ok: true, owner: { sub: om.owner.sub, name: om.owner.name }, grants: grants() });
+  const r = resolveMember(a?.member, om.members);
+  if (r.ambiguous) return out({ ok: false, error: 'ambiguous', candidates: r.candidates });
+  if (!r.sub) return out({ ok: false, error: 'unknown_member', detail: 'Không tìm thấy thành viên đang bật trong org' });
+  const nm = personInfo(om, r.sub).name;
+  if (name === 'browser_grant_remove') { b.remove(r.sub); declareOrg(c.orgId); render(); return out({ ok: true, removed: { sub: r.sub, name: nm }, grants: grants() }); }
+  const g = b.add(r.sub, a?.hours); declareOrg(c.orgId); render();
+  return out({ ok: true, granted: { sub: r.sub, name: nm, until: Math.floor(g.until / 1000) }, grants: grants() });
 }
 
 /** Declared tools (run here). Returns an MCP tool result. */
@@ -493,7 +518,7 @@ function pruneRemote() {
   let changed = false;
   for (const s of Object.keys(st.servers)) if (!isDaemon(s)) { delete st.servers[s]; changed = true; }
   for (const s of Object.keys(st.pairings)) if (!isDaemon(s)) { delete st.pairings[s]; changed = true; }
-  for (const s of [...conns.keys()]) if (!isDaemon(s)) closeConn(s, 'local-only');
+  for (const [s, c] of [...conns]) if (!c.bx && !isDaemon(s)) closeConn(s, 'local-only');
   if (changed) void save();
 }
 
@@ -559,7 +584,7 @@ function ownerConnect(origin, orgId) {
       ownerModels.set(orgId, model); live.owner[orgId] = ownerView(model);
       if (prev && prev.owner?.sub !== model.owner?.sub) {   // chủ máy đổi: bỏ sổ cũ + nối lại /relay TRƯỚC khi register (app khỏi hiện sai chủ) — fix #1
         grantBooks.delete(orgId); const r = relayConns.get(orgId); if (r) { try { r.ws?.close(); } catch {} }
-      } else void declareOrg(orgId);   // statement/members mới → khai lại cho app
+      } else if (!prev) void tick(); else void declareOrg(orgId);   // snapshot đầu → tick ngay (mở /relay <1s); sau đó statement/members mới → khai lại
       render();
     } else if (m.t === 'owner_keys') {
       const model = ownerModels.get(orgId);
@@ -598,15 +623,17 @@ const relayCtl = (r, obj) => { try { r.ws.send(JSON.stringify(obj)); } catch {} 
 
 async function relayRegister(r) {
   const model = ownerModels.get(r.orgId);
-  if (!model?.statement || !r.nonce || r.ws?.readyState !== WebSocket.OPEN) return;   // chưa đủ statement/nonce → chờ
+  r.dirty = true;                                                                     // "có thứ cần khai" — xoá chỉ khi register xong
+  if (!model?.statement || !r.nonce || r.ws?.readyState !== WebSocket.OPEN) return;    // chưa đủ statement/nonce → chờ challenge
   const now = Date.now(); r.regTimes = r.regTimes.filter((t) => now - t < 60_000);
   if (r.regTimes.length >= 20) return;                                                // tự giới hạn <20/phút (daemon đóng 4429)
-  const b = grantBooks.get(r.orgId);
+  const nonce = r.nonce; r.nonce = null; r.dirty = false;                             // nonce dùng một lần; không khai lại tới khi có thay đổi (chống lặp #2)
+  const b = bookFor(r.orgId);                                                         // bookFor: chủ LUÔN có mặt kể cả khi chưa mở popup (#1)
   const members = sortMembers(b ? b.declare() : []);
-  let ext_pub = ''; try { ext_pub = await bridgePub(); } catch { return; }
+  let ext_pub = ''; try { ext_pub = await bridgePub(); } catch { r.dirty = true; return; }
   const bi = await browserInfo();
-  const msg = await regMessage({ org: model.org, nonce: r.nonce, ext_pub, members, statement: model.statement });
-  let sig = ''; try { sig = await bridgeSign(msg); } catch { return; }
+  const msg = await regMessage({ org: model.org, nonce, ext_pub, members, statement: model.statement });
+  let sig = ''; try { sig = await bridgeSign(msg); } catch { r.dirty = true; return; }
   r.regTimes.push(now);
   relayCtl(r, { t: 'register', v: 1, ext_pub, name: st.name || bi.engine, engine: bi.engine, os: bi.os, version: VERSION, members, statement: model.statement, sig });
 }
@@ -619,8 +646,9 @@ async function relayOpen(r, open) {
   const chk = await openCheck(open, { served, model });
   if (!chk.ok) return relayCtl(r, { t: 'close', ch, code: chk.code });
   const server = 'bx:' + scope;
-  const old = conns.get(server);                                                      // 1 stream/scope: đóng cái cũ, GIỮ tab
-  if (old?.bx) { try { relayCtl(old.relay, { t: 'close', ch: old.ch, code: 'replaced' }); } catch {} old.relay.chScope.delete(old.ch); }
+  const old = conns.get(server);                                                      // 1 stream/scope: đóng cái cũ, GỠ debugger nhưng GIỮ tab
+  if (old?.bx) { try { relayCtl(old.relay, { t: 'close', ch: old.ch, code: 'replaced' }); } catch {} old.relay.chScope.delete(old.ch); conns.delete(server); detaching.set(server, detachKeep(server)); }
+  await detaching.get(server);                                                        // chờ gỡ xong để lượt mới gắn lại sạch (tránh treo #5)
   const c = { server, bx: true, relay: r, ch, scope, orgId: r.orgId, member: open.member, state: 'open', authed: true, dc: false, ws: null };
   conns.set(server, c); r.chScope.set(ch, scope);
   const who = (ownerView(model)?.members || []).find((m) => m.sub === open.member);
@@ -629,16 +657,22 @@ async function relayOpen(r, open) {
   blinkBadge(); refreshOverlays(server); render();
 }
 
-/** Đóng một kênh bx. dropTabs=true: bỏ ownership + nhả tab (mất relay / thu hồi / stop); false: hết lượt, GIỮ tab cho lượt sau. */
+// Hết lượt: GỠ debugger khỏi tab của scope (lượt sau Playwright cần gắn lại từ đầu để nhận sự kiện khởi tạo) nhưng GIỮ quyền sở hữu tab.
+const detaching = new Map();   // server -> promise gỡ debugger đang chạy
+async function detachKeep(server) {
+  for (const [id, o] of [...tabOwner]) if (o === server && attached.has(id)) { void overlay(id, false); await chrome.debugger.detach({ tabId: id }).catch(() => {}); attached.delete(id); }
+  refreshBadge();
+}
+/** Đóng một kênh bx. dropTabs=true: bỏ ownership + nhả tab (mất relay / thu hồi / stop); false: hết lượt, GỠ debugger nhưng GIỮ tab. */
 function bxClose(server, dropTabs) {
   const c = conns.get(server); if (!c?.bx) return;
   conns.delete(server); delete live.control[server];
   c.relay?.chScope.delete(c.ch);
-  if (dropTabs) void detachAll(server); else refreshOverlays(server);
+  if (dropTabs) void detachAll(server); else detaching.set(server, detachKeep(server));
   refreshBadge(); render();
 }
-/** Đóng mọi kênh bx của một thành viên (thu hồi auth_dead) hoặc một org. */
-function bxCloseWhere(pred) { for (const c of [...conns.values()]) if (c.bx && pred(c)) bxClose(c.server, true); }
+/** Đóng mọi kênh bx của một thành viên (thu hồi auth_dead / đổi khoá): báo app `close` để agent khỏi chờ mãi (#8), rồi nhả tab. */
+function bxCloseWhere(pred) { for (const c of [...conns.values()]) if (c.bx && pred(c)) { try { relayCtl(c.relay, { t: 'close', ch: c.ch, code: 'auth_dead' }); } catch {} bxClose(c.server, true); } }
 
 function relayData(r, buf) {
   const d = decodeData(buf); if (!d) return;
@@ -658,11 +692,12 @@ function relayConnect(origin, orgId) {
     if (typeof ev.data !== 'string') return relayData(r, ev.data);
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     switch (m.t) {
-      case 'challenge': r.nonce = m.nonce; void relayRegister(r); break;
+      case 'challenge': r.nonce = m.nonce; if (r.dirty !== false) void relayRegister(r); break;   // chỉ khai khi có thay đổi (#2)
+      case 'state': { const b = bookFor(r.orgId); for (const x of m.members || []) if (b && x.state === 'disconnected') b.disconnect(x.sub); render(); break; }   // grantee tự Ngắt → popup hiện "Bật lại" (#6)
       case 'open': void relayOpen(r, m); break;
       case 'close': { const scope = r.chScope.get(m.ch); if (scope) bxClose('bx:' + scope, false); break; }
       case 'ping': relayCtl(r, { t: 'pong' }); break;
-      // 'state' / 'refused' / 'pong': app tự theo dõi; popup lấy từ GrantBook. refused → chờ challenge mới.
+      // 'refused' / 'pong': app tự theo dõi; refused → chờ challenge mới (dirty còn true nên sẽ khai lại).
     }
   };
   ws.onclose = () => {
@@ -691,7 +726,7 @@ async function tick() {
     if (!conns.has(server) && isDaemon(server) && st.pairings[server]?.token) connect(server);
   }
   // Daemon biến mất (tắt / đổi cổng): đóng kết nối tương ứng.
-  for (const s of [...conns.keys()]) if (!st.servers[s]) closeConn(s, 'daemon gone');
+  for (const [s, c] of [...conns]) if (!c.bx && !st.servers[s]) closeConn(s, 'daemon gone');   // #3: ĐỪNG đóng luồng bx: (không nằm trong st.servers)
   syncOwnerConns(origin);   // mở /owner cho mỗi org daemon phục vụ; đóng org không còn
   syncRelayConns(origin);   // org star (có /owner) → nối /relay cho grantee điều khiển qua app
   render();
@@ -863,7 +898,7 @@ function onFlygo(c, m) {
         else if (st.nameSource === 'auto' && k.name !== st.name && !c.nameSynced) { c.nameSynced = true; sendTo(c, { t: 'rename', name: st.name }); }
         void save();
       }
-      live.orgs = Array.isArray(m.orgs) ? m.orgs : [];   // tổ chức daemon này phục vụ cho chủ máy
+      live.orgs = Array.isArray(m.orgs) ? m.orgs : []; void tick();   // tổ chức daemon phục vụ; tick ngay → mở /owner+/relay dưới 1s (#11)
       if (m.latest_version && newer(m.latest_version, VERSION)) live.update = { latest_version: m.latest_version, download_url: m.download_url };
       if (m.rtc) { c.rtcOffer = m.rtc; void rtcStart(c, m.rtc.ice_servers); }
       break;

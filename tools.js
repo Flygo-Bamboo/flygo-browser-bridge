@@ -71,11 +71,22 @@ const ALL = [
   { name: 'browser_net_rule_remove', title: 'Xoá quy tắc mạng', readOnly: false, needsBrowser: true,
     description: 'Xoá một quy tắc theo id, hoặc all=true để xoá hết.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, all: { type: 'boolean' } } } },
+  // Cấp quyền tạm cho trình duyệt (chỉ CHỦ trình duyệt mới gọi được; người khác nhận lỗi not_owner). Xử lý trong background.grantTool.
+  { name: 'browser_grant_list', title: 'Xem ai đang được cấp quyền trình duyệt', readOnly: true, needsBrowser: true,
+    description: 'Liệt kê người đang được chia sẻ quyền điều khiển trình duyệt này và thời hạn. Chỉ chủ trình duyệt.',
+    inputSchema: { type: 'object', properties: {} } },
+  { name: 'browser_grant_add', title: 'Cấp quyền điều khiển trình duyệt cho người khác', readOnly: false, needsBrowser: true,
+    description: 'Cho một thành viên trong tổ chức điều khiển trình duyệt này qua trợ lý. Chỉ chủ trình duyệt. hours mặc định 4, tối đa 24.',
+    inputSchema: { type: 'object', properties: { member: { type: 'string', description: 'sub, tên, hoặc email của thành viên' }, hours: { type: 'number' } }, required: ['member'] } },
+  { name: 'browser_grant_remove', title: 'Thu quyền điều khiển trình duyệt', readOnly: false, needsBrowser: true,
+    description: 'Thu lại quyền điều khiển trình duyệt của một người đã được cấp. Chỉ chủ trình duyệt.',
+    inputSchema: { type: 'object', properties: { member: { type: 'string', description: 'sub, tên, hoặc email' } }, required: ['member'] } },
 ];
 
 
 const OWN = new Set(['browser_download', 'browser_net_log_config', 'browser_net_log', 'browser_net_request', 'browser_net_log_clear',
-  'browser_net_rule_add', 'browser_net_rule_set', 'browser_net_rule_list', 'browser_net_rule_remove']);
+  'browser_net_rule_add', 'browser_net_rule_set', 'browser_net_rule_list', 'browser_net_rule_remove',
+  'browser_grant_list', 'browser_grant_add', 'browser_grant_remove']);
 export const DECLARED_TOOLS = ALL.filter((t) => OWN.has(t.name)).map((t) => ({
   name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: t.readOnly },
 }));

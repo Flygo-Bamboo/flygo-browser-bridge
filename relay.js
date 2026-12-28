@@ -22,12 +22,12 @@ export async function openCheck(open, ctx) {
   const model = ctx.model;
   if (!model?.machine?.id) return { code: 'bad_proof' };
   const v = {
-    org: model.org, domain: model.domain, machine: model.machine.id,
+    org: model.org, domain: model.domain, machine: String(open.machine || ''),  // máy mà agent nhắm tới (từ định danh daemon ký), KHÔNG phải máy của trình duyệt (#4)
     machines: (model.machines || []).map((m) => ({ id: m.id, spki: m.spki })),
     owner: { sub: member, keys: liveKeysFor(model, member) },               // X = member đang phục vụ
   };
   const revoked = ctx.revoked || {
-    keys: new Set((model.revoked?.keys || []).map((k) => k?.id).filter(Boolean)),
+    keys: new Set((model.revoked?.keys || []).map((k) => (typeof k === 'string' ? k : k?.id)).filter(Boolean)),  // daemon gửi id khoá dạng chuỗi (#13)
     spki: new Set(model.revoked?.spki || []),
   };
   let r;
