@@ -129,3 +129,15 @@ test('add: trần 8 (chủ + 7) — người thứ 8 ngoài chủ bị từ ch�
   expect(b.add('u-3', 8).error).toBeUndefined();                                    // gia hạn người đang phục vụ: không tính thêm
   expect(b.declare().length).toBe(8);
 });
+
+test('reenable cũng kiểm trần 8 (chủ + 7); chủ bật lại luôn được; declare không bao giờ >8', () => {
+  const b = new GrantBook('u-ba', () => 'p');
+  for (let i = 1; i <= 7; i++) b.add('u-' + i, 4);   // chủ + 7 = 8
+  b.disconnect('u-1');                                // u-1 off → còn 7 phục vụ
+  b.add('u-8', 4);                                    // đủ 8 lại
+  expect(b.reenable('u-1', 4)).toEqual({ error: 'limit' });   // bật lại u-1 → 9 → từ chối
+  expect(b.declare().length).toBe(8);
+  b.disconnect('u-ba');
+  expect(b.reenable('u-ba').error).toBeUndefined();   // chủ bật lại không bị trần
+  expect(b.declare().some((m) => m.sub === 'u-ba')).toBe(true);
+});

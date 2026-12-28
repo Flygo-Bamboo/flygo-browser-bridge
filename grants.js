@@ -49,7 +49,13 @@ export class GrantBook {
       if (this.off.has(m.sub)) continue;
       out.push(m.until ? { sub: m.sub, press: m.press, until: Math.floor(m.until / 1000) } : { sub: m.sub, press: m.press });
     }
-    return sortMembers(out);
+    let res = sortMembers(out);
+    if (res.length > 8) {                       // chốt cuối: KHÔNG BAO GIỜ khai quá 8 (app từ chối cả register), chủ LUÔN có mặt
+      const owner = res.find((m) => m.sub === this.owner);
+      const others = res.filter((m) => m.sub !== this.owner).slice(0, owner ? 7 : 8);
+      res = sortMembers(owner ? [owner, ...others] : others);
+    }
+    return res;
   }
 
   /** Cấp / gia hạn cho một người (đã được kiểm là thành viên đang bật + lệnh từ chủ). hours kẹp ≤24.
@@ -82,6 +88,7 @@ export class GrantBook {
 
   /** Bật lại phục vụ cho một người đã Ngắt (chủ bật lại chính mình, hoặc cấp lại người được cấp). press mới. */
   reenable(sub, hours, now = Date.now()) {
+    if (sub !== this.owner && !this.served.has(sub) && this.declare(now).length >= 8) return { error: 'limit' };   // Bật lại cũng kiểm trần 8 (chủ + 7)
     this.off.delete(sub);
     const until = sub === this.owner ? 0 : now + clampHours(hours) * 3600_000;
     const m = { sub, press: this.mk(), until, source: sub === this.owner ? 'owner' : 'grant' };

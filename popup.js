@@ -177,7 +177,7 @@ function renderOrgs(s) {
   };
   for (const b of box.querySelectorAll('[data-add]')) b.onclick = (e) => { e.stopPropagation(); openAdd(b.dataset.add); };
   for (const b of box.querySelectorAll('[data-rm]')) b.onclick = async (e) => { e.stopPropagation(); render(await ask({ type: 'grant_remove', org: b.dataset.org, sub: b.dataset.rm })); };
-  for (const b of box.querySelectorAll('[data-on]')) b.onclick = async (e) => { e.stopPropagation(); render(await ask({ type: 'grant_reenable', org: b.dataset.org, sub: b.dataset.on })); };
+  for (const b of box.querySelectorAll('[data-on]')) b.onclick = async (e) => { e.stopPropagation(); const res = await ask({ type: 'grant_reenable', org: b.dataset.org, sub: b.dataset.on }); render(res); if (res?.grantLimit) flash('Tối đa 7 người ngoài chủ.'); };
 }
 
 function openAdd(orgId) { dlg = { orgId, sel: new Set(), hours: 4 }; renderDlg(); }
@@ -213,9 +213,13 @@ function renderDlg() {
     const subs = [...dlg.sel]; if (!subs.length) return;
     const org = dlg.orgId, hours = dlg.hours;
     closeDlg();
-    render(await ask({ type: 'grant_add', org, subs, hours }));
+    const res = await ask({ type: 'grant_add', org, subs, hours });
+    render(res); if (res?.grantLimit) flash('Tối đa 7 người ngoài chủ.');
   };
 }
+
+let flashT = null;
+function flash(msg) { const el = $('flash'); if (!el) return; el.textContent = msg; el.classList.remove('hidden'); clearTimeout(flashT); flashT = setTimeout(() => el.classList.add('hidden'), 3000); }
 
 async function refresh() { render(await ask({ type: 'get' })); }
 chrome.runtime.onMessage.addListener((m) => { if (m?.type === 'state') void refresh(); });

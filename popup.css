@@ -189,6 +189,8 @@ button.icon.ok { background:var(--ok-soft); color:var(--ok); border-color:var(--
 /* hộp thoại thêm người */
 .dlgScrim { position:fixed; inset:0; background:rgba(12,16,22,.5); z-index:50; }
 .dlg { position:fixed; left:12px; right:12px; top:52px; overflow:hidden; z-index:51; background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 44px rgba(16,24,40,.3); padding:13px; }
+#flash { position:fixed; left:12px; right:12px; bottom:12px; z-index:60; background:#b3261e; color:#fff; border-radius:10px; padding:9px 12px; font-size:12.5px; box-shadow:0 8px 24px rgba(16,24,40,.3); }
+#flash.hidden { display:none; }
 .dlgHead { display:flex; align-items:flex-start; gap:8px; margin-bottom:9px; }
 .dlgHead .ht { flex:1; min-width:0; }
 .dlgHead .ht b { font-weight:700; font-size:13.5px; display:block; }

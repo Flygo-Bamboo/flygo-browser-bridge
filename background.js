@@ -1076,11 +1076,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       // Cấp quyền nhiều người (từ popup = máy của chủ, nên mặc nhiên là chủ). No-op khi daemon chưa có /owner.
       case 'grant_add': {
         const om = ownerModel(msg.org); const b = om?.ownerIsMe !== false ? bookFor(msg.org) : null;
-        if (b) { for (const sub of (Array.isArray(msg.subs) ? msg.subs : [msg.sub])) if (sub && om.members?.some((m) => m.sub === sub)) b.add(String(sub), Number(msg.hours) || undefined); declareOrg(msg.org); render(); }
-        return snapshot();
+        let limit = false;
+        if (b) { for (const sub of (Array.isArray(msg.subs) ? msg.subs : [msg.sub])) if (sub && om.members?.some((m) => m.sub === sub)) { if (b.add(String(sub), Number(msg.hours) || undefined).error === 'limit') limit = true; } declareOrg(msg.org); render(); }
+        return { ...snapshot(), grantLimit: limit };   // trần 8 (chủ + 7): popup hiện "Tối đa 7 người ngoài chủ" (F)
       }
       case 'grant_remove': { const b = grantBooks.get(msg.org); if (b) { b.remove(String(msg.sub || '')); declareOrg(msg.org); render(); } return snapshot(); }
-      case 'grant_reenable': { const b = bookFor(msg.org); if (b) { b.reenable(String(msg.sub || ''), Number(msg.hours) || undefined); declareOrg(msg.org); render(); } return snapshot(); }
+      case 'grant_reenable': { const b = bookFor(msg.org); let limit = false; if (b) { limit = b.reenable(String(msg.sub || ''), Number(msg.hours) || undefined).error === 'limit'; if (!limit) declareOrg(msg.org); render(); } return { ...snapshot(), grantLimit: limit }; }
     }
   })().then(reply, (e) => reply({ error: String(e?.message || e) }));
   return true;
