@@ -13,6 +13,7 @@ import { chromeEmail, flygoUserName, migrateSource, resolveName, userRename } fr
 import { learnPasswords, learnVault, pendingList, scrub, secretCancel, secretFill, secretRequest, vaultDelete, vaultFill, vaultList, vaultOffers } from './secrets.js';
 import { authMsg, bridgePub, bridgeSign, daemonFp, randomNonce, verifyDaemon } from './bridgeauth.js';
 import { GrantBook } from './grants.js';
+import { parseSnapshot, ownerView, OWNER_SOFT_ERRORS } from './ownermodel.js';
 
 const VERSION = chrome.runtime.getManifest().version;
 const PING_MS = 20_000;
@@ -532,18 +533,66 @@ function closeConn(server, reason) {
   void detachAll(server);
 }
 
+// ------------------------------------------------------------------ /owner: chủ + thành viên tổ chức (cấp quyền nhiều người)
+// Cổng đọc riêng của daemon: gửi hello{org,ext_pub} → snapshot (chủ/thành viên/khoá + statement đã ký). Giữ /ws như cũ ở bước
+// này; bỏ /ws cho org star (fix #4) để dành khi làm /relay. Lỗi mềm (machine_unknown/not_star): giữ socket, thử lại hello thưa.
+const ownerModels = new Map();   // org id -> model đầy đủ (gồm keys + statement) từ parseSnapshot
+const ownerWs = new Map();       // org id -> {ws, retryTimer, pingTimer}
+const ownerUrl = (origin) => origin.replace(/^http:/, 'ws:') + '/owner';
+async function ownerHello(o, orgId) {
+  let ext_pub = ''; try { ext_pub = await bridgePub(); } catch {}
+  try { o.ws.send(JSON.stringify({ t: 'hello', org: orgId, ext_pub })); } catch {}
+}
+function ownerConnect(origin, orgId) {
+  if (ownerWs.has(orgId)) return;
+  const o = { ws: null, retryTimer: null, pingTimer: null };
+  ownerWs.set(orgId, o);
+  let ws; try { ws = new WebSocket(ownerUrl(origin)); } catch { ownerWs.delete(orgId); return; }
+  o.ws = ws;
+  ws.onopen = () => { void ownerHello(o, orgId); o.pingTimer = setInterval(() => { try { ws.send(JSON.stringify({ t: 'ping' })); } catch {} }, PING_MS); };
+  ws.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.t === 'snapshot') {
+      const model = parseSnapshot(m); ownerModels.set(orgId, model); live.owner[orgId] = ownerView(model);
+      const b = grantBooks.get(orgId); if (b && b.owner !== model.owner?.sub) grantBooks.delete(orgId);   // chủ máy đổi → bỏ sổ cấp quyền cũ
+      render();
+    } else if (m.t === 'owner_keys') {
+      const model = ownerModels.get(orgId); if (model?.owner) model.owner.keys = Array.isArray(m.keys) ? m.keys : [];
+    } else if (m.t === 'auth_dead') {
+      if (m.sub) { grantBooks.get(orgId)?.dropDead(String(m.sub)); render(); }
+    } else if (m.t === 'error' && OWNER_SOFT_ERRORS.has(m.code)) {
+      // máy chưa trong sổ org / org không phải star: ẩn phần cấp quyền, giữ socket, thử lại hello thưa (~60s)
+      delete live.owner[orgId]; ownerModels.delete(orgId);
+      clearTimeout(o.retryTimer); o.retryTimer = setTimeout(() => void ownerHello(o, orgId), 60_000); render();
+    }
+    // lỗi cứng (org_unknown/bad_hello) + pong: để socket nguyên
+  };
+  ws.onclose = () => {
+    if (ownerWs.get(orgId) === o) { clearInterval(o.pingTimer); clearTimeout(o.retryTimer); ownerWs.delete(orgId); }
+    delete live.owner[orgId]; ownerModels.delete(orgId); render();
+  };
+  ws.onerror = () => {};
+}
+function syncOwnerConns(origin) {
+  if (!origin || st.disabled) { for (const o of ownerWs.values()) { try { o.ws?.close(); } catch {} } ownerWs.clear(); return; }
+  const want = new Set((live.orgs || []).map((x) => x.id));
+  for (const id of want) ownerConnect(origin, id);
+  for (const [id, o] of ownerWs) if (!want.has(id)) { try { o.ws?.close(); } catch {} ownerWs.delete(id); }
+}
+
 async function tick() {
   await loaded;
   if (tickTimer) { clearTimeout(tickTimer); tickTimer = null; }
   pruneRemote();   // chỉ nối daemon cùng máy; quên mọi máy chủ ngoài còn sót từ bản cũ
   await refreshName();
-  if (st.disabled) { for (const s of [...conns.keys()]) closeConn(s, 'disabled'); render(); tickTimer = setTimeout(() => void tick(), 5000); return; }
-  await daemonDiscover();   // Flygo daemon cùng máy: tự nối, không cần đăng nhập
+  if (st.disabled) { for (const s of [...conns.keys()]) closeConn(s, 'disabled'); syncOwnerConns(null); render(); tickTimer = setTimeout(() => void tick(), 5000); return; }
+  const origin = await daemonDiscover();   // Flygo daemon cùng máy: tự nối, không cần đăng nhập
   for (const server of Object.keys(st.servers)) {
     if (!conns.has(server) && isDaemon(server) && st.pairings[server]?.token) connect(server);
   }
   // Daemon biến mất (tắt / đổi cổng): đóng kết nối tương ứng.
   for (const s of [...conns.keys()]) if (!st.servers[s]) closeConn(s, 'daemon gone');
+  syncOwnerConns(origin);   // mở /owner cho mỗi org daemon phục vụ; đóng org không còn
   render();
   tickTimer = setTimeout(() => void tick(), conns.size ? 30_000 : 5000);
 }
