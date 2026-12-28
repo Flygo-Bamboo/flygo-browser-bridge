@@ -1,0 +1,437 @@
+{
+  "note": "Bộ vector cho extension (docs/browser-proof.md). view = phần star trong welcome; expect = kết quả verifyBrowserProof (true hoặc lý do).",
+  "view": {
+    "org": "bp1",
+    "domain": "bp1.organization.flygo.test",
+    "machine": "ZE4YN7FVLBNG36RN",
+    "owner": {
+      "sub": "lan",
+      "keys": [
+        {
+          "id": "9OLF0-zpBmjR2XIH7lY4RQ",
+          "type": "webauthn",
+          "public_key": "pQECAyYgASFYIPtRuyeMgpRcdXXmP8rnOuQX9vUPfuujKUjlOi+vb4bJIlggOw/1ajoca4LJb3kY8K6hn93dCDlJ0hjk6CT1f3yytTY=",
+          "name": "Passkey lan"
+        }
+      ]
+    },
+    "machines": [
+      {
+        "id": "ZE4YN7FVLBNG36RN",
+        "spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEvn+b75GohrfhwKJuBK2EqToZQWqEHgc4moIP6eznokAnzoMDjvsTVdtexRQhNbZK+wqCmPHHyQdyyIlc8HL6yw=="
+      },
+      {
+        "id": "J4TSXOZWWEXOIVL7",
+        "spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwfz8pd4KVuuubSlCq3rY71qx4fGD7eeuwOOCN5Nd5uaCaPTneSVOMRYPATmvAEA2M90vjc/m0ggv7owSL+Llfg=="
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "a_valid_owner",
+      "proof": {
+        "task": {
+          "c": {
+            "v": 1,
+            "typ": "flygo-task",
+            "org": "bp1",
+            "id": "taskvalidowner0000001",
+            "sub": "lan",
+            "app": "vn.flygo.ai",
+            "origin": "https://ai.bp1.organization.flygo.test",
+            "targets": [
+              "ZE4YN7FVLBNG36RN",
+              "J4TSXOZWWEXOIVL7"
+            ],
+            "to": "ZE4YN7FVLBNG36RN",
+            "to_app": "vn.flygo.agent",
+            "method": "turn",
+            "params_sha256": "emLUrfGElhbIsrlcBUKlu9kkqtIUKuaI8GhkD_DqwYw",
+            "iat": 1798450000,
+            "exp": 1798450120
+          },
+          "sig": "f1CgbhcvBz3fTOSs_eXMbTNC6i_3p_hwW94GVcXtsmnKIBPsTxMUELRuQ4wNBwW-69w1KSL5j4P7vZAfIHpcoA",
+          "appkey": {
+            "del": {
+              "v": 3,
+              "key": "9OLF0-zpBmjR2XIH7lY4RQ",
+              "spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYGh1LdqsBnfiX4lAZKENoPWAFuCp6L3_Q7jE2xNx7CaUuceFvPCrqR6I9rRjdEtQWvvAKdy6fh20wiH269-r4A",
+              "iat": 1798449940,
+              "exp": 0,
+              "nonce": "nlan0123456789ab",
+              "origin": "https://bp1.organization.flygo.test",
+              "device": "BROWSERDEVICE00001",
+              "assertion": {
+                "key": "9OLF0-zpBmjR2XIH7lY4RQ",
+                "authenticatorData": "pdEF7KxyqO0n1AsQkhq27faDvcAgyFUEzCbA71-MeLYFAAAAAQ",
+                "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoibUtIanNsLWR1Z0t3SUcxSThqRnhRXzNvWlhOcGlydllnMk9hd3Bld0tCcyIsIm9yaWdpbiI6Imh0dHBzOi8vYnAxLm9yZ2FuaXphdGlvbi5mbHlnby50ZXN0IiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIQDeZDkoORcoAcJc3hdxH7ZM6QmRl2k7Y_CkaC5-p6tIpQIga28Au0Ash3C5Mv1lhqDwwFMROA8KbFU2jwHpw_klEqQ"
+              }
+            },
+            "doc": {
+              "v": 1,
+              "typ": "flygo-appkey",
+              "org": "bp1",
+              "sub": "lan",
+              "app": "vn.flygo.ai",
+              "origin": "https://ai.bp1.organization.flygo.test",
+              "pub": {
+                "kty": "EC",
+                "crv": "P-256",
+                "x": "yXgJuGPxd0BzLIQgW6C0hyCuw8vM0ReopSeb7ERVolE",
+                "y": "q31hvFZl6oewvIM5TD1pH-fsTMf_tbnWzF3difgeBIM"
+              },
+              "iat": 1798449940,
+              "exp": 1798453540
+            },
+            "dsig": "dbn-j0C2MjDerde6ENWiHjlIzlpR7NVcmSu3BhenunFsVWQQt3vJDEPa96L9lNBh3wmG7l_fyfeGSL8mJuqIrw"
+          }
+        }
+      },
+      "revoked": {},
+      "expect": true
+    },
+    {
+      "name": "b_wrong_owner",
+      "proof": {
+        "task": {
+          "c": {
+            "v": 1,
+            "typ": "flygo-task",
+            "org": "bp1",
+            "id": "taskwrongowner0000001",
+            "sub": "an",
+            "app": "vn.flygo.ai",
+            "origin": "https://ai.bp1.organization.flygo.test",
+            "targets": [
+              "ZE4YN7FVLBNG36RN",
+              "J4TSXOZWWEXOIVL7"
+            ],
+            "to": "ZE4YN7FVLBNG36RN",
+            "to_app": "vn.flygo.agent",
+            "method": "turn",
+            "params_sha256": "emLUrfGElhbIsrlcBUKlu9kkqtIUKuaI8GhkD_DqwYw",
+            "iat": 1798450000,
+            "exp": 1798450120
+          },
+          "sig": "fmkoZcC45ZegidFSXAt4BNIcEysrpFFBgUjUrVpmT-UCRmatfm9ApJkqQOLlWuGdShv7hASo8GaZ2EvOVP0swA",
+          "appkey": {
+            "del": {
+              "v": 3,
+              "key": "lq7GtR_B7YJwqECS0IIbrw",
+              "spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElHJ69bt7dqPvCMFKbFFccRgUSRUCh43WvSOEDOWTEC1u_NEYlv81yJTdk6MJInbqSNYtNYVpaKm6aOgWL8FxXg",
+              "iat": 1798449940,
+              "exp": 0,
+              "nonce": "nan0123456789ab",
+              "origin": "https://bp1.organization.flygo.test",
+              "device": "BROWSERDEVICE00001",
+              "assertion": {
+                "key": "lq7GtR_B7YJwqECS0IIbrw",
+                "authenticatorData": "pdEF7KxyqO0n1AsQkhq27faDvcAgyFUEzCbA71-MeLYFAAAAAQ",
+                "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoia2JXNW43d1FyaEdjb1VUY1c2SzVodHl1LTlGS242RVdNel91T2NVQ29IYyIsIm9yaWdpbiI6Imh0dHBzOi8vYnAxLm9yZ2FuaXphdGlvbi5mbHlnby50ZXN0IiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCICbgynyA7Tu_DnUJ0GsE2SQ_VIH7kNfn17bjbXUcXo5FAiEA94pdNE45u7uL0_j5zJhXGOqZmk8kIo3wIq4_xz1dp-0"
+              }
+            },
+            "doc": {
+              "v": 1,
+              "typ": "flygo-appkey",
+              "org": "bp1",
+              "sub": "an",
+              "app": "vn.flygo.ai",
+              "origin": "https://ai.bp1.organization.flygo.test",
+              "pub": {
+                "kty": "EC",
+                "crv": "P-256",
+                "x": "ELmNu5_vQ3Cm8cj_9-afYyb7NDg8Ywenm07oaLgRguE",
+                "y": "Il_3dQMinM0a29M-6BNW13hVwZj1EBh8o7KKsNe7Ehw"
+              },
+              "iat": 1798449940,
+              "exp": 1798453540
+            },
+            "dsig": "Jk6VbLhBd1eBxkJCjGjiKoUizNU5emv4i8cMVxg6oh4iJrFwt_eYct9L8B_Mv3ljkSSEHCRmkMTHFK6mFCYg6A"
+          }
+        }
+      },
+      "revoked": {},
+      "expect": "not_owner_key"
+    },
+    {
+      "name": "c_revoked_session",
+      "proof": {
+        "task": {
+          "c": {
+            "v": 1,
+            "typ": "flygo-task",
+            "org": "bp1",
+            "id": "taskvalidowner0000001",
+            "sub": "lan",
+            "app": "vn.flygo.ai",
+            "origin": "https://ai.bp1.organization.flygo.test",
+            "targets": [
+              "ZE4YN7FVLBNG36RN",
+              "J4TSXOZWWEXOIVL7"
+            ],
+            "to": "ZE4YN7FVLBNG36RN",
+            "to_app": "vn.flygo.agent",
+            "method": "turn",
+            "params_sha256": "emLUrfGElhbIsrlcBUKlu9kkqtIUKuaI8GhkD_DqwYw",
+            "iat": 1798450000,
+            "exp": 1798450120
+          },
+          "sig": "f1CgbhcvBz3fTOSs_eXMbTNC6i_3p_hwW94GVcXtsmnKIBPsTxMUELRuQ4wNBwW-69w1KSL5j4P7vZAfIHpcoA",
+          "appkey": {
+            "del": {
+              "v": 3,
+              "key": "9OLF0-zpBmjR2XIH7lY4RQ",
+              "spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYGh1LdqsBnfiX4lAZKENoPWAFuCp6L3_Q7jE2xNx7CaUuceFvPCrqR6I9rRjdEtQWvvAKdy6fh20wiH269-r4A",
+              "iat": 1798449940,
+              "exp": 0,
+              "nonce": "nlan0123456789ab",
+              "origin": "https://bp1.organization.flygo.test",
+              "device": "BROWSERDEVICE00001",
+              "assertion": {
+                "key": "9OLF0-zpBmjR2XIH7lY4RQ",
+                "authenticatorData": "pdEF7KxyqO0n1AsQkhq27faDvcAgyFUEzCbA71-MeLYFAAAAAQ",
+                "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoibUtIanNsLWR1Z0t3SUcxSThqRnhRXzNvWlhOcGlydllnMk9hd3Bld0tCcyIsIm9yaWdpbiI6Imh0dHBzOi8vYnAxLm9yZ2FuaXphdGlvbi5mbHlnby50ZXN0IiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIQDeZDkoORcoAcJc3hdxH7ZM6QmRl2k7Y_CkaC5-p6tIpQIga28Au0Ash3C5Mv1lhqDwwFMROA8KbFU2jwHpw_klEqQ"
+              }
+            },
+            "doc": {
+              "v": 1,
+              "typ": "flygo-appkey",
+              "org": "bp1",
+              "sub": "lan",
+              "app": "vn.flygo.ai",
+              "origin": "https://ai.bp1.organization.flygo.test",
+              "pub": {
+                "kty": "EC",
+                "crv": "P-256",
+                "x": "yXgJuGPxd0BzLIQgW6C0hyCuw8vM0ReopSeb7ERVolE",
+                "y": "q31hvFZl6oewvIM5TD1pH-fsTMf_tbnWzF3difgeBIM"
+              },
+              "iat": 1798449940,
+              "exp": 1798453540
+            },
+            "dsig": "dbn-j0C2MjDerde6ENWiHjlIzlpR7NVcmSu3BhenunFsVWQQt3vJDEPa96L9lNBh3wmG7l_fyfeGSL8mJuqIrw"
+          }
+        }
+      },
+      "revoked": {
+        "spki": [
+          "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYGh1LdqsBnfiX4lAZKENoPWAFuCp6L3_Q7jE2xNx7CaUuceFvPCrqR6I9rRjdEtQWvvAKdy6fh20wiH269-r4A"
+        ]
+      },
+      "expect": "revoked"
+    },
+    {
+      "name": "c2_owner_keys_empty",
+      "proof": {
+        "task": {
+          "c": {
+            "v": 1,
+            "typ": "flygo-task",
+            "org": "bp1",
+            "id": "taskvalidowner0000001",
+            "sub": "lan",
+            "app": "vn.flygo.ai",
+            "origin": "https://ai.bp1.organization.flygo.test",
+            "targets": [
+              "ZE4YN7FVLBNG36RN",
+              "J4TSXOZWWEXOIVL7"
+            ],
+            "to": "ZE4YN7FVLBNG36RN",
+            "to_app": "vn.flygo.agent",
+            "method": "turn",
+            "params_sha256": "emLUrfGElhbIsrlcBUKlu9kkqtIUKuaI8GhkD_DqwYw",
+            "iat": 1798450000,
+            "exp": 1798450120
+          },
+          "sig": "f1CgbhcvBz3fTOSs_eXMbTNC6i_3p_hwW94GVcXtsmnKIBPsTxMUELRuQ4wNBwW-69w1KSL5j4P7vZAfIHpcoA",
+          "appkey": {
+            "del": {
+              "v": 3,
+              "key": "9OLF0-zpBmjR2XIH7lY4RQ",
+              "spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYGh1LdqsBnfiX4lAZKENoPWAFuCp6L3_Q7jE2xNx7CaUuceFvPCrqR6I9rRjdEtQWvvAKdy6fh20wiH269-r4A",
+              "iat": 1798449940,
+              "exp": 0,
+              "nonce": "nlan0123456789ab",
+              "origin": "https://bp1.organization.flygo.test",
+              "device": "BROWSERDEVICE00001",
+              "assertion": {
+                "key": "9OLF0-zpBmjR2XIH7lY4RQ",
+                "authenticatorData": "pdEF7KxyqO0n1AsQkhq27faDvcAgyFUEzCbA71-MeLYFAAAAAQ",
+                "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoibUtIanNsLWR1Z0t3SUcxSThqRnhRXzNvWlhOcGlydllnMk9hd3Bld0tCcyIsIm9yaWdpbiI6Imh0dHBzOi8vYnAxLm9yZ2FuaXphdGlvbi5mbHlnby50ZXN0IiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIQDeZDkoORcoAcJc3hdxH7ZM6QmRl2k7Y_CkaC5-p6tIpQIga28Au0Ash3C5Mv1lhqDwwFMROA8KbFU2jwHpw_klEqQ"
+              }
+            },
+            "doc": {
+              "v": 1,
+              "typ": "flygo-appkey",
+              "org": "bp1",
+              "sub": "lan",
+              "app": "vn.flygo.ai",
+              "origin": "https://ai.bp1.organization.flygo.test",
+              "pub": {
+                "kty": "EC",
+                "crv": "P-256",
+                "x": "yXgJuGPxd0BzLIQgW6C0hyCuw8vM0ReopSeb7ERVolE",
+                "y": "q31hvFZl6oewvIM5TD1pH-fsTMf_tbnWzF3difgeBIM"
+              },
+              "iat": 1798449940,
+              "exp": 1798453540
+            },
+            "dsig": "dbn-j0C2MjDerde6ENWiHjlIzlpR7NVcmSu3BhenunFsVWQQt3vJDEPa96L9lNBh3wmG7l_fyfeGSL8mJuqIrw"
+          }
+        }
+      },
+      "revoked": {},
+      "owner_keys": [],
+      "expect": "not_owner_key"
+    },
+    {
+      "name": "d_handoff_B_to_A",
+      "proof": {
+        "task": {
+          "c": {
+            "v": 1,
+            "typ": "flygo-task",
+            "org": "bp1",
+            "id": "taskhandoffBtoA000001",
+            "sub": "lan",
+            "app": "vn.flygo.ai",
+            "origin": "https://ai.bp1.organization.flygo.test",
+            "targets": [
+              "ZE4YN7FVLBNG36RN",
+              "J4TSXOZWWEXOIVL7"
+            ],
+            "to": "J4TSXOZWWEXOIVL7",
+            "to_app": "vn.flygo.agent",
+            "method": "turn",
+            "params_sha256": "emLUrfGElhbIsrlcBUKlu9kkqtIUKuaI8GhkD_DqwYw",
+            "iat": 1798450000,
+            "exp": 1798450120
+          },
+          "sig": "2OWZzrwV0gAAgB6R3ErABvqxkTPRcNi4AV068ff2zlImycybMD1ce0syEQmu8KfQ-a9ZDOkTiFt8cEK_kq9a6g",
+          "appkey": {
+            "del": {
+              "v": 3,
+              "key": "9OLF0-zpBmjR2XIH7lY4RQ",
+              "spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYGh1LdqsBnfiX4lAZKENoPWAFuCp6L3_Q7jE2xNx7CaUuceFvPCrqR6I9rRjdEtQWvvAKdy6fh20wiH269-r4A",
+              "iat": 1798449940,
+              "exp": 0,
+              "nonce": "nlan0123456789ab",
+              "origin": "https://bp1.organization.flygo.test",
+              "device": "BROWSERDEVICE00001",
+              "assertion": {
+                "key": "9OLF0-zpBmjR2XIH7lY4RQ",
+                "authenticatorData": "pdEF7KxyqO0n1AsQkhq27faDvcAgyFUEzCbA71-MeLYFAAAAAQ",
+                "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoibUtIanNsLWR1Z0t3SUcxSThqRnhRXzNvWlhOcGlydllnMk9hd3Bld0tCcyIsIm9yaWdpbiI6Imh0dHBzOi8vYnAxLm9yZ2FuaXphdGlvbi5mbHlnby50ZXN0IiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIQDeZDkoORcoAcJc3hdxH7ZM6QmRl2k7Y_CkaC5-p6tIpQIga28Au0Ash3C5Mv1lhqDwwFMROA8KbFU2jwHpw_klEqQ"
+              }
+            },
+            "doc": {
+              "v": 1,
+              "typ": "flygo-appkey",
+              "org": "bp1",
+              "sub": "lan",
+              "app": "vn.flygo.ai",
+              "origin": "https://ai.bp1.organization.flygo.test",
+              "pub": {
+                "kty": "EC",
+                "crv": "P-256",
+                "x": "yXgJuGPxd0BzLIQgW6C0hyCuw8vM0ReopSeb7ERVolE",
+                "y": "q31hvFZl6oewvIM5TD1pH-fsTMf_tbnWzF3difgeBIM"
+              },
+              "iat": 1798449940,
+              "exp": 1798453540
+            },
+            "dsig": "dbn-j0C2MjDerde6ENWiHjlIzlpR7NVcmSu3BhenunFsVWQQt3vJDEPa96L9lNBh3wmG7l_fyfeGSL8mJuqIrw"
+          }
+        },
+        "handoff": {
+          "h": {
+            "v": 1,
+            "typ": "flygo-handoff",
+            "org": "bp1",
+            "task": "taskhandoffBtoA000001",
+            "from": "J4TSXOZWWEXOIVL7",
+            "from_session": "s-b",
+            "to": "ZE4YN7FVLBNG36RN",
+            "to_session": "s-a",
+            "method": "turn",
+            "params_sha256": "emLUrfGElhbIsrlcBUKlu9kkqtIUKuaI8GhkD_DqwYw",
+            "nonce": "nonceBtoA0000000001",
+            "iat": 1798450005
+          },
+          "hsig": "1JQiUiNtH-tXmJVaQ1ATm4oKZrHjcUH864z2l0XjntevdWUlPLyiHtmfKRSjM-nma_p9EeegX7B9ErxU8jzwtg"
+        }
+      },
+      "revoked": {},
+      "expect": true
+    },
+    {
+      "name": "e_task_to_other_machine_no_handoff",
+      "proof": {
+        "task": {
+          "c": {
+            "v": 1,
+            "typ": "flygo-task",
+            "org": "bp1",
+            "id": "taskhandoffBtoA000001",
+            "sub": "lan",
+            "app": "vn.flygo.ai",
+            "origin": "https://ai.bp1.organization.flygo.test",
+            "targets": [
+              "ZE4YN7FVLBNG36RN",
+              "J4TSXOZWWEXOIVL7"
+            ],
+            "to": "J4TSXOZWWEXOIVL7",
+            "to_app": "vn.flygo.agent",
+            "method": "turn",
+            "params_sha256": "emLUrfGElhbIsrlcBUKlu9kkqtIUKuaI8GhkD_DqwYw",
+            "iat": 1798450000,
+            "exp": 1798450120
+          },
+          "sig": "2OWZzrwV0gAAgB6R3ErABvqxkTPRcNi4AV068ff2zlImycybMD1ce0syEQmu8KfQ-a9ZDOkTiFt8cEK_kq9a6g",
+          "appkey": {
+            "del": {
+              "v": 3,
+              "key": "9OLF0-zpBmjR2XIH7lY4RQ",
+              "spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYGh1LdqsBnfiX4lAZKENoPWAFuCp6L3_Q7jE2xNx7CaUuceFvPCrqR6I9rRjdEtQWvvAKdy6fh20wiH269-r4A",
+              "iat": 1798449940,
+              "exp": 0,
+              "nonce": "nlan0123456789ab",
+              "origin": "https://bp1.organization.flygo.test",
+              "device": "BROWSERDEVICE00001",
+              "assertion": {
+                "key": "9OLF0-zpBmjR2XIH7lY4RQ",
+                "authenticatorData": "pdEF7KxyqO0n1AsQkhq27faDvcAgyFUEzCbA71-MeLYFAAAAAQ",
+                "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoibUtIanNsLWR1Z0t3SUcxSThqRnhRXzNvWlhOcGlydllnMk9hd3Bld0tCcyIsIm9yaWdpbiI6Imh0dHBzOi8vYnAxLm9yZ2FuaXphdGlvbi5mbHlnby50ZXN0IiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ",
+                "signature": "MEUCIQDeZDkoORcoAcJc3hdxH7ZM6QmRl2k7Y_CkaC5-p6tIpQIga28Au0Ash3C5Mv1lhqDwwFMROA8KbFU2jwHpw_klEqQ"
+              }
+            },
+            "doc": {
+              "v": 1,
+              "typ": "flygo-appkey",
+              "org": "bp1",
+              "sub": "lan",
+              "app": "vn.flygo.ai",
+              "origin": "https://ai.bp1.organization.flygo.test",
+              "pub": {
+                "kty": "EC",
+                "crv": "P-256",
+                "x": "yXgJuGPxd0BzLIQgW6C0hyCuw8vM0ReopSeb7ERVolE",
+                "y": "q31hvFZl6oewvIM5TD1pH-fsTMf_tbnWzF3difgeBIM"
+              },
+              "iat": 1798449940,
+              "exp": 1798453540
+            },
+            "dsig": "dbn-j0C2MjDerde6ENWiHjlIzlpR7NVcmSu3BhenunFsVWQQt3vJDEPa96L9lNBh3wmG7l_fyfeGSL8mJuqIrw"
+          }
+        }
+      },
+      "revoked": {},
+      "expect": "wrong_target"
+    }
+  ]
+}
