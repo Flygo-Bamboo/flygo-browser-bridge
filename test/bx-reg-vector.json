@@ -1,0 +1,36 @@
+{
+ "note": "TEST KEY ONLY, generated for this vector",
+ "input": {
+  "org": "online",
+  "nonce": "AAECAwQFBgcICQoLDA0ODxAR",
+  "ext_pub": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOs0S7QVkhmn49iUN7ZVWT3mMqGKHi1wCR8sxV7S5iRJv4ymrpl--Oe3GXnfggHG9pg8HElYa9AEhXuNN2LDh5w",
+  "serves": "u-ba",
+  "press": "press-0001",
+  "statement": {
+   "c": {
+    "v": 1,
+    "typ": "flygo-browser",
+    "org": "online",
+    "ext_pub": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOs0S7QVkhmn49iUN7ZVWT3mMqGKHi1wCR8sxV7S5iRJv4ymrpl--Oe3GXnfggHG9pg8HElYa9AEhXuNN2LDh5w",
+    "machine": "AAAAAAAAAAAAAAAA",
+    "owner": "u-chủ",
+    "iat": 1798460000,
+    "exp": 1798460600
+   },
+   "sig": "vector-only"
+  }
+ },
+ "private_jwk": {
+  "kty": "EC",
+  "x": "Os0S7QVkhmn49iUN7ZVWT3mMqGKHi1wCR8sxV7S5iRI",
+  "y": "b-Mpq6Zfvjntxl534IBxvaYPBxJWGvQBIV7jTdiw4ec",
+  "crv": "P-256",
+  "d": "i1IATslvpeSGBU4fZecQOvKVDr-i6IcWDcXdteaDcUY"
+ },
+ "expect": {
+  "statement_sha256": "i4GQzMxNwLBaWB3L0C6JyWZh3knhZ3OcF0z_FrZMc80",
+  "message": "flygo-bx-reg/1\n{\"app\":\"vn.flygo.ai\",\"ext_pub\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOs0S7QVkhmn49iUN7ZVWT3mMqGKHi1wCR8sxV7S5iRJv4ymrpl--Oe3GXnfggHG9pg8HElYa9AEhXuNN2LDh5w\",\"nonce\":\"AAECAwQFBgcICQoLDA0ODxAR\",\"org\":\"online\",\"press\":\"press-0001\",\"serves\":\"u-ba\",\"statement_sha256\":\"i4GQzMxNwLBaWB3L0C6JyWZh3knhZ3OcF0z_FrZMc80\"}",
+  "browser_id": "zSiGAL2-FJ_E0FHe",
+  "valid_sig": "gK4qi5L2989tS_zFQLon5Uf0NrpCdB9xxjnYnNnobIksKq4tw7D11XdNTeWpJrEnrR-dgKIKO70peWYF9OoY3Q"
+ }
+}

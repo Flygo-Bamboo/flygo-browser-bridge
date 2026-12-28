@@ -141,6 +141,9 @@ export async function verifyBrowserProof(v, p, revoked = {}) {
   if (!p.handoff) return c.to === v.machine ? true : 'wrong_target';
   const h = p.handoff.h;
   if (!h || h.typ !== 'flygo-handoff' || h.v !== 1 || h.task !== c.id || h.org !== c.org || h.to !== v.machine) return 'bad_handoff';
+  // Chuyển tiếp nhiều chặng (daemon agent.handoff): máy nguồn là c.to hoặc một máy trong c.targets, máy đích phải trong c.targets.
+  const tg = Array.isArray(c.targets) ? c.targets : [];
+  if (!tg.includes(h.to) || (h.from !== c.to && !tg.includes(h.from))) return 'bad_handoff';
   const src = v.machines.find((m) => m.id === h.from); if (!src || src.id === v.machine) return 'bad_handoff';
   if (!(await verifySessionSig(src.spki, HANDOFF_PREFIX + canonical(h), String(p.handoff.hsig ?? '')))) return 'bad_handoff';
   return true;
